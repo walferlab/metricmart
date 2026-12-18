@@ -111,10 +111,20 @@ export function isZapUpiEnvironmentAllowed(
   const allowTestInProd = process.env.ZAPUPI_ALLOW_TEST_ENV === "true";
 
   if (isProd && !allowTestInProd) {
-    return ["cashier", "live", "production", "prod"].includes(normalized);
+    return ["cashier", "zappay", "live", "production", "prod"].includes(
+      normalized
+    );
   }
 
   return !["invalid"].includes(normalized);
+}
+
+export function isZapUpiTestTxnId(txnId: string | null | undefined): boolean {
+  if (!txnId) return false;
+  const isProd = process.env.NODE_ENV === "production";
+  const allowTestInProd = process.env.ZAPUPI_ALLOW_TEST_ENV === "true";
+  if (!isProd || allowTestInProd) return false;
+  return txnId.trim().toUpperCase().startsWith("DUMMY");
 }
 
 export function generateUniqueOrderId(): string {
@@ -287,7 +297,13 @@ export async function createZapUpiOrder(params: {
     remark: params.remark,
     ...(params.customerMobile ? { customer_mobile: params.customerMobile } : {}),
     ...(effectiveWebhookUrl ? { webhook_url: effectiveWebhookUrl } : {}),
-    ...(params.redirectUrl ? { redirect_url: params.redirectUrl } : {}),
+    ...(params.redirectUrl
+      ? {
+          success_url: params.redirectUrl,
+          failed_url: params.redirectUrl,
+          timeout_url: params.redirectUrl,
+        }
+      : {}),
   };
 
   let res: Response;
@@ -587,12 +603,17 @@ export async function verifyAndReconcileZapUpiOrder(
     };
   }
 
-  // Reject test/sandbox environment responses in production
-  if (!isZapUpiEnvironmentAllowed(zapStatus.environment)) {
+  // Reject test/sandbox environment or DUMMY test txn_id responses in production
+  if (
+    !isZapUpiEnvironmentAllowed(zapStatus.environment) ||
+    isZapUpiTestTxnId(zapStatus.txnId)
+  ) {
     await admin.rpc("mark_zapupi_transaction_state", {
       p_order_id: orderId,
       p_target_status: "failed",
-      p_reason: `Disallowed provider environment: ${zapStatus.environment}`,
+      p_reason: isZapUpiTestTxnId(zapStatus.txnId)
+        ? "Disallowed test transaction ID (DUMMY)"
+        : `Disallowed provider environment: ${zapStatus.environment}`,
       p_provider_txn_id: zapStatus.txnId,
       p_provider_environment: zapStatus.environment,
       p_raw_response: zapStatus.raw,
@@ -603,7 +624,7 @@ export async function verifyAndReconcileZapUpiOrder(
       saleId: null,
       alreadyFulfilled: false,
       code: "DISALLOWED_ENVIRONMENT",
-      error: "Transaction environment is not permitted in production",
+      error: "Payment could not be verified",
     };
   }
 

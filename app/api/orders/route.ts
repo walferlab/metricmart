@@ -201,10 +201,9 @@ export async function GET() {
     );
 
     return NextResponse.json({ orders: items });
-  } catch (err) {
-    console.error("[api/orders] Error:", err);
+  } catch {
     return NextResponse.json(
-      { error: "Failed to load orders" },
+      { error: "Unable to load orders right now." },
       { status: 500 }
     );
   }

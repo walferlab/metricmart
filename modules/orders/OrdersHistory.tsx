@@ -35,7 +35,7 @@ async function fetchOrdersHistory(signal?: AbortSignal): Promise<OrderHistoryIte
   }>(res);
   if (!res.ok || parsed.isNonJson) {
     throw new Error(
-      parsed.data?.error ?? `Failed to load orders (HTTP ${res.status})`
+      parsed.data?.error ?? "Unable to load orders right now."
     );
   }
   return parsed.data?.orders ?? [];
@@ -48,7 +48,6 @@ export default function OrdersHistory() {
     isLoading,
     isFetching,
     isError,
-    error,
     refetch,
   } = useQuery({
     queryKey: ORDERS_QUERY_KEY,
@@ -134,7 +133,7 @@ export default function OrdersHistory() {
       ) : isError ? (
         <div className="p-6 rounded-xl bg-red-50 border border-red-200 text-center flex flex-col items-center gap-3">
           <p className="text-sm font-general text-red-700">
-            {error instanceof Error ? error.message : "Failed to load orders"}
+            Unable to load orders right now. Please try again.
           </p>
           <button
             type="button"

@@ -65,7 +65,6 @@ function FeedContent() {
     isFetching,
     isFetchingNextPage,
     isError,
-    error,
     hasNextPage,
     fetchNextPage,
     refetch,
@@ -138,7 +137,7 @@ function FeedContent() {
       {isError ? (
         <div className="flex flex-col items-center justify-center py-16 gap-3 text-center">
           <p className="text-sm font-general font-medium text-red-600">
-            {error instanceof Error ? error.message : "Could not load products."}
+            Could not load products right now. Please try again.
           </p>
           <button
             type="button"

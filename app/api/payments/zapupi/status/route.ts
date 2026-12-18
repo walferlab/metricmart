@@ -50,20 +50,20 @@ async function loadVerifiedReceipt(admin: SupabaseClient, orderId: string) {
 
 async function handleStatusCheck(orderId: string) {
   if (!orderId || !ORDER_ID_RE.test(orderId)) {
-    return NextResponse.json({ error: "Invalid orderId" }, { status: 400 });
+    return NextResponse.json({ error: "Invalid order reference." }, { status: 400 });
   }
 
   const admin = createAdminClient();
   const { data: tx, error: txError } = await admin
     .from("payment_transactions")
     .select(
-      "id, order_id, buyer_user_id, checkout_token_hash, status, sale_id, failure_reason"
+      "id, order_id, buyer_user_id, checkout_token_hash, status, sale_id"
     )
     .eq("order_id", orderId)
     .maybeSingle();
 
   if (txError || !tx) {
-    return NextResponse.json({ error: "Order not found" }, { status: 404 });
+    return NextResponse.json({ error: "Order not found." }, { status: 404 });
   }
 
   const serverSupabase = await createServerClient();
@@ -102,7 +102,7 @@ async function handleStatusCheck(orderId: string) {
     return NextResponse.json({
       orderId: tx.order_id,
       status: tx.status,
-      error: tx.failure_reason ?? `Payment ${tx.status}`,
+      error: "Payment could not be completed. Please try again.",
     });
   }
 
@@ -128,7 +128,7 @@ async function handleStatusCheck(orderId: string) {
       {
         orderId: tx.order_id,
         status: outcome.status,
-        error: outcome.error ?? "Payment failed",
+        error: "Payment could not be completed. Please try again.",
       },
       { status: httpStatus }
     );
@@ -137,7 +137,6 @@ async function handleStatusCheck(orderId: string) {
   return NextResponse.json({
     orderId: tx.order_id,
     status: outcome.status,
-    ...(outcome.retryable ? { warning: outcome.error } : {}),
   });
 }
 
@@ -145,10 +144,9 @@ export async function POST(req: Request) {
   try {
     const body = (await req.json()) as { orderId?: string };
     return await handleStatusCheck(body.orderId ?? "");
-  } catch (err) {
-    console.error("[zapupi/status] POST error:", err);
+  } catch {
     return NextResponse.json(
-      { error: "Internal server error" },
+      { error: "Unable to verify payment right now." },
       { status: 500 }
     );
   }
@@ -159,10 +157,9 @@ export async function GET(req: Request) {
     const { searchParams } = new URL(req.url);
     const orderId = searchParams.get("orderId") ?? "";
     return await handleStatusCheck(orderId);
-  } catch (err) {
-    console.error("[zapupi/status] GET error:", err);
+  } catch {
     return NextResponse.json(
-      { error: "Internal server error" },
+      { error: "Unable to verify payment right now." },
       { status: 500 }
     );
   }

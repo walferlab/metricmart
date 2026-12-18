@@ -53,16 +53,18 @@ function DownloadModalInner({
     fetch(`/api/checkout/download?saleId=${saleId}&info=1`, {
       signal: controller.signal,
     })
-      .then((res) => res.json())
-      .then((data) => {
-        if (data.error) {
-          setInfoError(data.error);
+      .then((res) => safeParseJsonResponse<FileInfo & { error?: string }>(res))
+      .then((parsed) => {
+        if (!parsed.ok || parsed.isNonJson || !parsed.data) {
+          setInfoError(parsed.data?.error ?? "Could not load file details.");
+        } else if (parsed.data.error) {
+          setInfoError(parsed.data.error);
         } else {
-          setFileInfo(data as FileInfo);
+          setFileInfo(parsed.data);
         }
       })
       .catch((err) => {
-        if (err.name !== "AbortError") setInfoError("Could not load file info.");
+        if (err.name !== "AbortError") setInfoError("Could not load file details.");
       })
       .finally(() => setInfoLoading(false));
 
@@ -99,7 +101,7 @@ function DownloadModalInner({
 
       if (!res.ok || parsed.isNonJson || !data?.downloadUrl) {
         setDownloadError(
-          data?.error ?? `Download failed (HTTP ${res.status}). Please try again.`
+          data?.error ?? "Unable to download right now. Please try again."
         );
         return;
       }

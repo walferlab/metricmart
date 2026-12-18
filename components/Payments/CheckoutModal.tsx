@@ -177,7 +177,7 @@ function CheckoutModalInner({
 
       if (!res.ok || parsed.isNonJson) {
         throw new Error(
-          data.error ?? `Failed to verify payment status (HTTP ${res.status})`
+          data.error ?? "Unable to verify payment right now. Please try again."
         );
       }
 
@@ -318,8 +318,7 @@ function CheckoutModalInner({
           return;
         }
         throw new Error(
-          data?.error ??
-            `Payment gateway unavailable (HTTP ${res.status}). Please try again shortly.`
+          data?.error ?? "Unable to start payment right now. Please try again."
         );
       }
 

@@ -3,6 +3,7 @@ import { createAdminClient } from "@/utils/SupabaseAdmin";
 import {
   ORDER_ID_RE,
   isZapUpiEnvironmentAllowed,
+  isZapUpiTestTxnId,
   verifyAndReconcileZapUpiOrder,
 } from "@/lib/payments/zapupi";
 
@@ -184,11 +185,7 @@ export async function POST(req: Request) {
     .maybeSingle();
 
   if (existingEvent && existingEvent.processing_status === "processed") {
-    return NextResponse.json({
-      ok: true,
-      duplicate: true,
-      status: "already_processed",
-    });
+    return NextResponse.json({ status: "ok" });
   }
 
   let eventId = existingEvent?.id ?? null;
@@ -214,11 +211,7 @@ export async function POST(req: Request) {
 
     if (insertEventErr && insertEventErr.code === "23505") {
       // Concurrent duplicate delivery hit unique dedupe_key at the exact same millisecond
-      return NextResponse.json({
-        ok: true,
-        duplicate: true,
-        status: "concurrent_duplicate",
-      });
+      return NextResponse.json({ status: "ok" });
     }
     eventId = inserted?.id ?? null;
   }
@@ -260,19 +253,18 @@ export async function POST(req: Request) {
       processed: false,
       processing_error: "Unknown order_id",
     });
-    return NextResponse.json({ ok: false, error: "Unknown order_id" }, { status: 404 });
+    return NextResponse.json({ status: "ignored" }, { status: 404 });
   }
 
-  if (!isZapUpiEnvironmentAllowed(environment)) {
+  if (!isZapUpiEnvironmentAllowed(environment) || isZapUpiTestTxnId(txnId)) {
     await updateEvent({
       processing_status: "invalid",
       processed: false,
-      processing_error: `Disallowed webhook environment: ${environment}`,
+      processing_error: isZapUpiTestTxnId(txnId)
+        ? "Disallowed test txn_id (DUMMY)"
+        : `Disallowed webhook environment: ${environment}`,
     });
-    return NextResponse.json(
-      { ok: false, error: "Disallowed transaction environment" },
-      { status: 403 }
-    );
+    return NextResponse.json({ status: "ignored" }, { status: 403 });
   }
 
   // Contradictory / duplicate state checks before contacting ZapUPI
@@ -283,11 +275,7 @@ export async function POST(req: Request) {
         processed: false,
         processing_error: "Received failed webhook for already-paid transaction",
       });
-      return NextResponse.json({
-        ok: true,
-        status: "paid",
-        ignored: "contradictory_failed_event",
-      });
+      return NextResponse.json({ status: "ok" });
     }
 
     await updateEvent({
@@ -295,12 +283,7 @@ export async function POST(req: Request) {
       processed: true,
       processing_error: null,
     });
-    return NextResponse.json({
-      ok: true,
-      duplicate: true,
-      status: "paid",
-      saleId: tx.sale_id,
-    });
+    return NextResponse.json({ status: "ok" });
   }
 
   if (tx.status === "failed" || tx.status === "expired" || tx.status === "refunded") {
@@ -310,18 +293,14 @@ export async function POST(req: Request) {
         processed: false,
         processing_error: `Received success webhook for terminal transaction (${tx.status})`,
       });
-      return NextResponse.json({
-        ok: true,
-        status: tx.status,
-        flagged: "contradictory_success_event",
-      });
+      return NextResponse.json({ status: "ok" });
     }
 
     await updateEvent({
       processing_status: "ignored_duplicate",
       processed: true,
     });
-    return NextResponse.json({ ok: true, status: tx.status });
+    return NextResponse.json({ status: "ok" });
   }
 
   // Pre-check webhook amount & txn_id consistency before upstream call
@@ -343,10 +322,7 @@ export async function POST(req: Request) {
       processed: false,
       processing_error: `Webhook txn_id conflict: expected ${tx.provider_txn_id}, got ${txnId}`,
     });
-    return NextResponse.json(
-      { ok: false, error: "Transaction ID conflict" },
-      { status: 409 }
-    );
+    return NextResponse.json({ status: "ignored" }, { status: 409 });
   }
 
   // 3. Independent ZapUPI order-status verification (bounded at 4.5s for 10s webhook SLA)
@@ -361,14 +337,8 @@ export async function POST(req: Request) {
       processing_error: outcome.error ?? "Upstream order-status timed out; queued for retry",
       next_retry_at: new Date(Date.now() + 15_000).toISOString(),
     });
-    return NextResponse.json(
-      {
-        ok: true,
-        queued: true,
-        status: "retry_pending",
-      },
-      { status: 202 }
-    );
+    // Return HTTP 200 + {"status":"ok"} after durable DB queueing per ZapUPI webhook spec
+    return NextResponse.json({ status: "ok" }, { status: 200 });
   }
 
   if (
@@ -383,10 +353,7 @@ export async function POST(req: Request) {
       processed: false,
       processing_error: outcome.error ?? outcome.code,
     });
-    return NextResponse.json(
-      { ok: false, error: outcome.error ?? "Verification failed" },
-      { status: 422 }
-    );
+    return NextResponse.json({ status: "ignored" }, { status: 422 });
   }
 
   await updateEvent({
@@ -395,10 +362,5 @@ export async function POST(req: Request) {
     processing_error: null,
   });
 
-  return NextResponse.json({
-    ok: true,
-    status: outcome.status,
-    saleId: outcome.saleId,
-    alreadyFulfilled: outcome.alreadyFulfilled,
-  });
+  return NextResponse.json({ status: "ok" });
 }

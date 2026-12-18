@@ -31,7 +31,7 @@ export async function POST(req: Request) {
 
     if (!productId || typeof productId !== "string") {
       return NextResponse.json(
-        { error: "Product ID is required" },
+        { error: "Unable to identify selected product." },
         { status: 400 }
       );
     }
@@ -41,14 +41,14 @@ export async function POST(req: Request) {
       (typeof idempotencyKey !== "string" || !IDEMPOTENCY_KEY_RE.test(idempotencyKey))
     ) {
       return NextResponse.json(
-        { error: "Invalid idempotencyKey" },
+        { error: "Please refresh and try again." },
         { status: 400 }
       );
     }
 
     if (customerMobile && !/^[6-9]\d{9}$/.test(customerMobile.trim())) {
       return NextResponse.json(
-        { error: "Invalid Indian mobile number format" },
+        { error: "Please enter a valid 10-digit mobile number." },
         { status: 400 }
       );
     }
@@ -89,7 +89,7 @@ export async function POST(req: Request) {
 
         if (!isAuthOwner && !isCookieOwner) {
           return NextResponse.json(
-            { error: "Idempotency key conflict" },
+            { error: "Please refresh and try again." },
             { status: 409 }
           );
         }
@@ -206,9 +206,8 @@ export async function POST(req: Request) {
       });
 
     if (insertError) {
-      console.error("[zapupi/create-order] Failed to insert pending tx:", insertError);
       return NextResponse.json(
-        { error: "Failed to initialize payment transaction" },
+        { error: "Unable to start payment right now. Please try again." },
         { status: 500 }
       );
     }
@@ -250,7 +249,7 @@ export async function POST(req: Request) {
         });
         return NextResponse.json(
           {
-            error: "Payment gateway timed out. Checking order status before retrying.",
+            error: "Payment confirmation is taking longer than expected. Checking status...",
             orderId,
             needsReconcile: true,
           },
@@ -268,8 +267,11 @@ export async function POST(req: Request) {
         p_raw_response: null,
       });
 
-      // Use 422 (not 502) so Cloudflare passes the JSON error body through untouched
-      return NextResponse.json({ error: msg }, { status: 422 });
+      // Use 422 (not 502) and return a generic message without internal gateway details
+      return NextResponse.json(
+        { error: "Unable to start payment right now. Please try again shortly." },
+        { status: 422 }
+      );
     }
 
     await admin
@@ -304,9 +306,8 @@ export async function POST(req: Request) {
     if (status < 500) {
       return NextResponse.json({ error: e.message }, { status });
     }
-    console.error("[zapupi/create-order] Error:", err);
     return NextResponse.json(
-      { error: "Internal server error" },
+      { error: "Unable to start payment right now. Please try again." },
       { status: 500 }
     );
   }

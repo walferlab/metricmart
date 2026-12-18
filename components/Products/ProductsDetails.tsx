@@ -41,7 +41,8 @@ function ZapUpiCheckoutController({
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
-  const zapOrderFromUrl = searchParams.get("zap_order");
+  const zapOrderFromUrl =
+    searchParams.get("zap_order") || searchParams.get("order_id");
 
   const [isCheckoutOpen, setIsCheckoutOpen] = useState(
     Boolean(zapOrderFromUrl)
@@ -49,12 +50,16 @@ function ZapUpiCheckoutController({
   const [isDownloadOpen, setIsDownloadOpen] = useState(false);
 
   const clearZapOrderParam = useCallback(() => {
-    if (!zapOrderFromUrl) return;
+    if (!searchParams.get("zap_order") && !searchParams.get("order_id") && !searchParams.get("utr")) {
+      return;
+    }
     const next = new URLSearchParams(searchParams.toString());
     next.delete("zap_order");
+    next.delete("order_id");
+    next.delete("utr");
     const qs = next.toString();
     router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
-  }, [pathname, router, searchParams, zapOrderFromUrl]);
+  }, [pathname, router, searchParams]);
 
   const handleSuccess = useCallback(
     (saleId: string, orderId?: string) => {

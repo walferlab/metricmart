@@ -87,7 +87,7 @@ export async function GET(req: Request) {
     const info = searchParams.get("info") === "1";
 
     if (!saleId || !ID_RE.test(saleId)) {
-      return NextResponse.json({ error: "Invalid saleId format" }, { status: 400 });
+      return NextResponse.json({ error: "Invalid request." }, { status: 400 });
     }
 
     let authorized: {
@@ -100,7 +100,14 @@ export async function GET(req: Request) {
       authorized = await authorizeAndLoadProduct(saleId);
     } catch (err: unknown) {
       const e = err as Error & { status?: number };
-      return NextResponse.json({ error: e.message }, { status: e.status ?? 403 });
+      const authStatus = e.status ?? 403;
+      const safeMsg =
+        authStatus === 404
+          ? "File is currently unavailable."
+          : authStatus === 402
+            ? "Payment is required before downloading."
+            : "You do not have access to this file.";
+      return NextResponse.json({ error: safeMsg }, { status: authStatus });
     }
 
     const admin = createAdminClient();
@@ -132,9 +139,14 @@ export async function GET(req: Request) {
     const e = err as Error & { status?: number };
     const status = e.status ?? 500;
     if (status === 404 || status === 400) {
-      return NextResponse.json({ error: e.message }, { status });
+      return NextResponse.json(
+        { error: "File is currently unavailable." },
+        { status }
+      );
     }
-    console.error("[download] Unexpected error:", err);
-    return NextResponse.json({ error: "Internal server error" }, { status: 500 });
+    return NextResponse.json(
+      { error: "Unable to prepare your download right now." },
+      { status: 500 }
+    );
   }
 }

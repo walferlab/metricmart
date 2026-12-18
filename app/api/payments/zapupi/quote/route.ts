@@ -39,9 +39,8 @@ export async function POST(req: Request) {
     if (status < 500) {
       return NextResponse.json({ error: e.message }, { status });
     }
-    console.error("[zapupi/quote] Error:", err);
     return NextResponse.json(
-      { error: "Internal server error" },
+      { error: "Unable to calculate total right now." },
       { status: 500 }
     );
   }

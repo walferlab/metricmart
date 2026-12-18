@@ -20,8 +20,8 @@ async function CategoriesLoader() {
   let categories;
   try {
     categories = await getCachedProductCategories();
-  } catch (err) {
-    console.error("Failed to preload categories:", err);
+  } catch {
+    categories = undefined;
   }
   return <CategoriesTags initialCategories={categories} />;
 }
@@ -30,8 +30,8 @@ async function HomepageSectionsLoader() {
   let sections;
   try {
     sections = await getCachedHomepageSections(10, 0);
-  } catch (err) {
-    console.error("Failed to preload homepage sections:", err);
+  } catch {
+    sections = undefined;
   }
 
   return (

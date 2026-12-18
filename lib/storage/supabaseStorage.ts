@@ -4,17 +4,17 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 export const PRIVATE_ASSETS_BUCKET = "product-assets";
 export const PUBLIC_IMAGES_BUCKET = "product-images";
 
-export const MAX_PRIVATE_ASSET_BYTES = 100 * 1024 * 1024; // 100 MB
+export const MAX_PRIVATE_ASSET_BYTES = 50 * 1024 * 1024; // Strictly < 50 MB
 export const MAX_PUBLIC_IMAGE_BYTES = 10 * 1024 * 1024; // 10 MB
 
 const ALLOWED_ASSET_MIME_TYPES = new Set([
-  "application/pdf",
   "application/zip",
   "application/x-zip-compressed",
-  "application/epub+zip",
+  "multipart/x-zip",
+  "application/octet-stream",
 ]);
 
-const ALLOWED_ASSET_EXTENSIONS = new Set(["pdf", "zip", "epub"]);
+const ALLOWED_ASSET_EXTENSIONS = new Set(["zip"]);
 
 const ALLOWED_IMAGE_MIME_TYPES = new Set([
   "image/jpeg",
@@ -25,8 +25,6 @@ const ALLOWED_IMAGE_MIME_TYPES = new Set([
 
 const ALLOWED_IMAGE_EXTENSIONS = new Set(["jpg", "jpeg", "png", "webp", "gif"]);
 
-const LEGACY_S3_ASSET_RE = /^products\/([^/]+)\/asset\/(.+)$/;
-
 export type StorageBucketName =
   | typeof PRIVATE_ASSETS_BUCKET
   | typeof PUBLIC_IMAGES_BUCKET;
@@ -34,7 +32,6 @@ export type StorageBucketName =
 export interface ResolvedStorageLocation {
   bucket: StorageBucketName;
   path: string;
-  isLegacyS3Path: boolean;
 }
 
 export interface FileValidationInput {
@@ -94,17 +91,20 @@ export function validateUploadFile(
   }
 
   if (kind === "asset") {
-    if (input.sizeBytes > MAX_PRIVATE_ASSET_BYTES) {
-      throw new Error("Asset exceeds maximum allowed size of 100 MB");
+    if (input.sizeBytes >= MAX_PRIVATE_ASSET_BYTES) {
+      throw new Error("File must be smaller than 50 MB");
     }
-    if (!ALLOWED_ASSET_EXTENSIONS.has(ext) || !ALLOWED_ASSET_MIME_TYPES.has(mime)) {
-      throw new Error("Unsupported asset type. Allowed: PDF, ZIP, EPUB");
+    if (!ALLOWED_ASSET_EXTENSIONS.has(ext) || (mime && !ALLOWED_ASSET_MIME_TYPES.has(mime))) {
+      throw new Error("Only .zip files are accepted");
     }
-    return { extension: ext, contentType: mime };
+    return {
+      extension: "zip",
+      contentType: mime && mime !== "application/octet-stream" ? mime : "application/zip",
+    };
   }
 
   if (input.sizeBytes > MAX_PUBLIC_IMAGE_BYTES) {
-    throw new Error("Image exceeds maximum allowed size of 10 MB");
+    throw new Error("Image must be 10 MB or smaller");
   }
   if (!ALLOWED_IMAGE_EXTENSIONS.has(ext) || !ALLOWED_IMAGE_MIME_TYPES.has(mime)) {
     throw new Error("Unsupported image type. Allowed: JPG, PNG, WEBP, GIF");
@@ -113,12 +113,33 @@ export function validateUploadFile(
 }
 
 /**
+ * Verifies ZIP magic header (`PK\x03\x04`, `PK\x05\x06`, or `PK\x07\x08`)
+ * to prevent renamed non-ZIP files from being stored in `product-assets`.
+ */
+export function assertValidZipBuffer(buffer: ArrayBuffer | Uint8Array): void {
+  const bytes = buffer instanceof Uint8Array ? buffer : new Uint8Array(buffer);
+  if (bytes.byteLength < 4 || bytes[0] !== 0x50 || bytes[1] !== 0x4b) {
+    throw new Error("Invalid ZIP archive");
+  }
+  const sig3 = bytes[2];
+  const sig4 = bytes[3];
+  const isZipSig =
+    (sig3 === 0x03 && sig4 === 0x04) ||
+    (sig3 === 0x05 && sig4 === 0x06) ||
+    (sig3 === 0x07 && sig4 === 0x08);
+  if (!isZipSig) {
+    throw new Error("Invalid ZIP archive");
+  }
+}
+
+/**
  * Generates a unique, seller-scoped storage path matching Storage RLS:
- * `<sellerId>/<sanitized-name>-<uuid>.<ext>`
+ * `<sellerId>/[<productId>/]<sanitized-name>-<uuid>.<ext>`
  */
 export function buildUniqueStoragePath(
   sellerId: string,
-  originalFileName: string
+  originalFileName: string,
+  productId?: string
 ): string {
   const safeSellerId = assertSafePath(sellerId).split("/")[0];
   if (!safeSellerId) {
@@ -127,15 +148,20 @@ export function buildUniqueStoragePath(
 
   const { base, ext } = slugifyFileName(originalFileName);
   const suffix = randomUUID();
-  return ext
-    ? `${safeSellerId}/${base}-${suffix}.${ext}`
-    : `${safeSellerId}/${base}-${suffix}`;
+  const fileSegment = ext ? `${base}-${suffix}.${ext}` : `${base}-${suffix}`;
+
+  if (productId) {
+    const safeProductId = assertSafePath(productId).split("/")[0];
+    if (safeProductId) {
+      return `${safeSellerId}/${safeProductId}/${fileSegment}`;
+    }
+  }
+
+  return `${safeSellerId}/${fileSegment}`;
 }
 
 /**
- * Resolves stored `asset_url` or public Supabase image URLs into bucket + object path.
- * Maps legacy S3 keys (`products/<seller_id>/asset/<file>`) cleanly to
- * `product-assets` at `<seller_id>/<file>`.
+ * Resolves stored `asset_url` or public Supabase Storage URLs into bucket + object path.
  */
 export function resolveStorageLocation(
   rawUrl: string,
@@ -150,24 +176,24 @@ export function resolveStorageLocation(
     const path = assertSafePath(
       trimmed.slice(`storage://${PRIVATE_ASSETS_BUCKET}/`.length)
     );
-    return { bucket: PRIVATE_ASSETS_BUCKET, path, isLegacyS3Path: false };
+    return { bucket: PRIVATE_ASSETS_BUCKET, path };
   }
 
   if (trimmed.startsWith(`storage://${PUBLIC_IMAGES_BUCKET}/`)) {
     const path = assertSafePath(
       trimmed.slice(`storage://${PUBLIC_IMAGES_BUCKET}/`.length)
     );
-    return { bucket: PUBLIC_IMAGES_BUCKET, path, isLegacyS3Path: false };
+    return { bucket: PUBLIC_IMAGES_BUCKET, path };
   }
 
   if (trimmed.startsWith(`${PRIVATE_ASSETS_BUCKET}/`)) {
     const path = assertSafePath(trimmed.slice(`${PRIVATE_ASSETS_BUCKET}/`.length));
-    return { bucket: PRIVATE_ASSETS_BUCKET, path, isLegacyS3Path: false };
+    return { bucket: PRIVATE_ASSETS_BUCKET, path };
   }
 
   if (trimmed.startsWith(`${PUBLIC_IMAGES_BUCKET}/`)) {
     const path = assertSafePath(trimmed.slice(`${PUBLIC_IMAGES_BUCKET}/`.length));
-    return { bucket: PUBLIC_IMAGES_BUCKET, path, isLegacyS3Path: false };
+    return { bucket: PUBLIC_IMAGES_BUCKET, path };
   }
 
   if (trimmed.startsWith("http://") || trimmed.startsWith("https://")) {
@@ -180,30 +206,17 @@ export function resolveStorageLocation(
     }
     const bucket = match[1];
     if (bucket !== PRIVATE_ASSETS_BUCKET && bucket !== PUBLIC_IMAGES_BUCKET) {
-      throw new Error(`Unsupported storage bucket: ${bucket}`);
+      throw new Error("Unsupported storage bucket");
     }
     return {
       bucket,
       path: assertSafePath(decodeURIComponent(match[2])),
-      isLegacyS3Path: false,
-    };
-  }
-
-  const legacyMatch = trimmed.match(LEGACY_S3_ASSET_RE);
-  if (legacyMatch) {
-    const sellerId = assertSafePath(legacyMatch[1]);
-    const fileName = assertSafePath(legacyMatch[2]);
-    return {
-      bucket: PRIVATE_ASSETS_BUCKET,
-      path: `${sellerId}/${fileName}`,
-      isLegacyS3Path: true,
     };
   }
 
   return {
     bucket: defaultBucket,
     path: assertSafePath(trimmed),
-    isLegacyS3Path: false,
   };
 }
 
@@ -234,7 +247,7 @@ export async function uploadStorageObject(
     });
 
   if (error || !data) {
-    throw new Error(error?.message || "Failed to upload file to Supabase Storage");
+    throw new Error("Failed to upload file");
   }
 
   const publicUrl =
@@ -256,7 +269,7 @@ export async function deleteStorageObject(
   const safePath = assertSafePath(params.path);
   const { error } = await client.storage.from(params.bucket).remove([safePath]);
   if (error) {
-    throw new Error(error.message || "Failed to delete storage object");
+    throw new Error("Failed to delete storage object");
   }
 }
 
@@ -280,23 +293,25 @@ function inferExtensionAndMime(
   metadataContentType?: string | null
 ): { ext: string; fileType: string; contentType: string } {
   const extMatch = path.toLowerCase().match(/\.([a-z0-9]+)$/);
-  const ext = extMatch ? extMatch[1] : "pdf";
+  const ext = extMatch ? extMatch[1] : "zip";
   const extToMime: Record<string, { type: string; mime: string }> = {
-    pdf: { type: "PDF", mime: "application/pdf" },
     zip: { type: "ZIP", mime: "application/zip" },
-    epub: { type: "EPUB", mime: "application/epub+zip" },
+    pdf: { type: "PDF", mime: "application/pdf" },
   };
 
   if (metadataContentType && metadataContentType !== "application/octet-stream") {
     const mapped = extToMime[ext];
     return {
       ext,
-      fileType: mapped?.type ?? (metadataContentType.split("/")[1]?.toUpperCase() || "FILE"),
+      fileType: mapped?.type ?? (metadataContentType.split("/")[1]?.toUpperCase() || "ZIP"),
       contentType: metadataContentType,
     };
   }
 
-  const fallback = extToMime[ext] ?? { type: ext.toUpperCase() || "FILE", mime: "application/octet-stream" };
+  const fallback = extToMime[ext] ?? {
+    type: ext.toUpperCase() || "ZIP",
+    mime: "application/zip",
+  };
   return {
     ext,
     fileType: fallback.type,
@@ -325,7 +340,7 @@ export async function getPrivateAssetMetadata(
     .info(location.path);
 
   if (error || !data) {
-    throw Object.assign(new Error("Product file not available in Supabase Storage"), {
+    throw Object.assign(new Error("File is currently unavailable"), {
       status: 404,
     });
   }
@@ -361,7 +376,7 @@ export async function createPrivateSignedDownloadUrl(
     .exists(location.path);
 
   if (existsError || !existsData) {
-    throw Object.assign(new Error("Product file not available in Supabase Storage"), {
+    throw Object.assign(new Error("File is currently unavailable"), {
       status: 404,
     });
   }
@@ -376,7 +391,7 @@ export async function createPrivateSignedDownloadUrl(
     });
 
   if (error || !data?.signedUrl) {
-    throw new Error(error?.message || "Failed to create signed download URL");
+    throw new Error("Unable to prepare download link");
   }
 
   return {

@@ -69,7 +69,6 @@ function SearchFeedContent() {
     isFetching,
     isFetchingNextPage,
     isError,
-    error,
     hasNextPage,
     fetchNextPage,
     refetch,
@@ -159,9 +158,7 @@ function SearchFeedContent() {
       ) : isError ? (
         <div className="flex flex-col items-center justify-center py-16 gap-3 text-center">
           <p className="text-sm font-general font-medium text-red-600">
-            {error instanceof Error
-              ? error.message
-              : "Search failed. Please try again."}
+            Search is temporarily unavailable. Please try again.
           </p>
           <button
             type="button"
