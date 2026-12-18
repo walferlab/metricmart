@@ -1,5 +1,6 @@
 import { createHash, randomBytes, timingSafeEqual } from "crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { safeParseJsonResponse } from "./http";
 
 if (typeof window !== "undefined") {
   throw new Error("ZapUPI payment service must only run on the server");
@@ -312,19 +313,23 @@ export async function createZapUpiOrder(params: {
     );
   }
 
-  const raw = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+  const parsed = await safeParseJsonResponse<Record<string, unknown>>(res);
+  const raw = parsed.data ?? {};
 
   const statusVal = raw.status;
   const isSuccess =
-    statusVal === true ||
-    String(statusVal || "").toLowerCase() === "success" ||
-    String(statusVal || "").toLowerCase() === "true";
+    !parsed.isNonJson &&
+    (statusVal === true ||
+      String(statusVal || "").toLowerCase() === "success" ||
+      String(statusVal || "").toLowerCase() === "true");
 
-  if (!res.ok || !isSuccess) {
+  if (!res.ok || parsed.isNonJson || !isSuccess) {
     const errMsg =
       typeof raw.message === "string" && raw.message
         ? raw.message
-        : `ZapUPI create-order failed (${res.status})`;
+        : parsed.isNonJson
+          ? `ZapUPI create-order returned non-JSON response (${res.status})`
+          : `ZapUPI create-order failed (${res.status})`;
     throw Object.assign(new Error(errMsg), {
       status: 502,
       raw,
@@ -391,17 +396,20 @@ export async function fetchZapUpiOrderStatus(
     );
   }
 
-  const raw = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+  const parsed = await safeParseJsonResponse<Record<string, unknown>>(res);
+  const raw = parsed.data ?? {};
 
-  if (!res.ok) {
+  if (!res.ok || parsed.isNonJson) {
     const errMsg =
       typeof raw.message === "string" && raw.message
         ? raw.message
-        : `ZapUPI order-status failed (${res.status})`;
+        : parsed.isNonJson
+          ? `ZapUPI order-status returned non-JSON response (${res.status})`
+          : `ZapUPI order-status failed (${res.status})`;
     throw Object.assign(new Error(errMsg), {
       status: 502,
       raw,
-      retryable: res.status >= 500 || res.status === 429,
+      retryable: res.status >= 500 || res.status === 429 || parsed.isNonJson,
     });
   }
 

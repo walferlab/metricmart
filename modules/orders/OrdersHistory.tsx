@@ -12,6 +12,7 @@ import {
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import DownloadModal from "@/components/Download/DownloadModal";
+import { safeParseJsonResponse } from "@/lib/payments/http";
 import { getOptimizedImageUrl } from "@/lib/products/images";
 import type { OrderHistoryItem } from "@/app/api/orders/route";
 
@@ -28,14 +29,16 @@ const ORDERS_QUERY_KEY = ["orders", "history"] as const;
 
 async function fetchOrdersHistory(signal?: AbortSignal): Promise<OrderHistoryItem[]> {
   const res = await fetch("/api/orders", { cache: "no-store", signal });
-  const data = (await res.json()) as {
+  const parsed = await safeParseJsonResponse<{
     orders?: OrderHistoryItem[];
     error?: string;
-  };
-  if (!res.ok) {
-    throw new Error(data.error ?? "Failed to load orders");
+  }>(res);
+  if (!res.ok || parsed.isNonJson) {
+    throw new Error(
+      parsed.data?.error ?? `Failed to load orders (HTTP ${res.status})`
+    );
   }
-  return data.orders ?? [];
+  return parsed.data?.orders ?? [];
 }
 
 export default function OrdersHistory() {

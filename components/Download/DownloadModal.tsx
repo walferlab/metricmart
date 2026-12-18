@@ -10,6 +10,7 @@ import {
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { useState, useEffect, useCallback, useRef } from "react";
+import { safeParseJsonResponse } from "@/lib/payments/http";
 
 interface DownloadModalProps {
   isOpen: boolean;
@@ -89,10 +90,17 @@ function DownloadModalInner({
 
     try {
       const res = await fetch(`/api/checkout/download?saleId=${saleId}`);
-      const data = await res.json();
+      const parsed = await safeParseJsonResponse<{
+        downloadUrl?: string;
+        fileName?: string;
+        error?: string;
+      }>(res);
+      const data = parsed.data;
 
-      if (!res.ok) {
-        setDownloadError(data.error ?? "Download failed. Please try again.");
+      if (!res.ok || parsed.isNonJson || !data?.downloadUrl) {
+        setDownloadError(
+          data?.error ?? `Download failed (HTTP ${res.status}). Please try again.`
+        );
         return;
       }
 

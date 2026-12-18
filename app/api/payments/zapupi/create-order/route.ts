@@ -254,7 +254,7 @@ export async function POST(req: Request) {
             orderId,
             needsReconcile: true,
           },
-          { status: 504 }
+          { status: 408 }
         );
       }
 
@@ -268,7 +268,8 @@ export async function POST(req: Request) {
         p_raw_response: null,
       });
 
-      return NextResponse.json({ error: msg }, { status: 502 });
+      // Use 422 (not 502) so Cloudflare passes the JSON error body through untouched
+      return NextResponse.json({ error: msg }, { status: 422 });
     }
 
     await admin

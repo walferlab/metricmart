@@ -11,6 +11,7 @@ import {
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { useState, useEffect, useCallback, useRef } from "react";
+import { safeParseJsonResponse } from "@/lib/payments/http";
 
 export interface VerifiedPurchaseReceipt {
   orderId: string;
@@ -162,7 +163,7 @@ function CheckoutModalInner({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ orderId }),
       });
-      const data = (await res.json()) as {
+      const parsed = await safeParseJsonResponse<{
         orderId?: string;
         status?: string;
         saleId?: string;
@@ -171,10 +172,13 @@ function CheckoutModalInner({
         paidAt?: string | null;
         utr?: string | null;
         error?: string;
-      };
+      }>(res);
+      const data = parsed.data ?? {};
 
-      if (!res.ok) {
-        throw new Error(data.error ?? "Failed to verify payment status");
+      if (!res.ok || parsed.isNonJson) {
+        throw new Error(
+          data.error ?? `Failed to verify payment status (HTTP ${res.status})`
+        );
       }
 
       if (data.status === "paid" && data.saleId) {
@@ -254,12 +258,14 @@ function CheckoutModalInner({
           couponCode: couponInput.trim(),
         }),
       });
-      const data = await res.json();
-      if (!res.ok) {
-        setCouponError(data.error ?? "Invalid coupon");
+      const parsed = await safeParseJsonResponse<QuoteDetails & { error?: string }>(
+        res
+      );
+      if (!res.ok || parsed.isNonJson || !parsed.data) {
+        setCouponError(parsed.data?.error ?? "Invalid coupon");
         return;
       }
-      setQuote(data as QuoteDetails);
+      setQuote(parsed.data as QuoteDetails);
       setIdempotencyKey(createClientIdempotencyKey());
     } catch {
       setCouponError("Network error. Please try again.");
@@ -297,18 +303,24 @@ function CheckoutModalInner({
           idempotencyKey,
         }),
       });
-      const data = (await res.json()) as ZapUpiOrderResponse & {
-        error?: string;
-        needsReconcile?: boolean;
-      };
+      const parsed = await safeParseJsonResponse<
+        ZapUpiOrderResponse & {
+          error?: string;
+          needsReconcile?: boolean;
+        }
+      >(res);
+      const data = parsed.data;
 
-      if (!res.ok) {
-        if (data.needsReconcile && data.orderId) {
+      if (!res.ok || parsed.isNonJson || !data) {
+        if (data?.needsReconcile && data.orderId) {
           setVerifyingOrderId(data.orderId);
           setStep("verifying");
           return;
         }
-        throw new Error(data.error ?? "Failed to create ZapUPI payment order");
+        throw new Error(
+          data?.error ??
+            `Payment gateway unavailable (HTTP ${res.status}). Please try again shortly.`
+        );
       }
 
       if (data.status === "paid" && data.saleId) {
