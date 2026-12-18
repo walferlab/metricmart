@@ -1,193 +1,246 @@
-'use client';
+"use client";
 
-import { useEffect, useState, useRef, useCallback, Suspense } from 'react';
-import { useSearchParams } from 'next/navigation';
-import { createClient } from '@supabase/supabase-js';
-import ProductCard from '@/components/UI/ProductCard';
-import ProductCardSkeleton from '@/components/UI/ProductCardSkeleton';
-import { HugeiconsIcon } from '@hugeicons/react';
-import { AiSearch02Icon } from '@hugeicons/core-free-icons';
-import Filters from "@/modules/features/Filters"; 
+import { useCallback, useEffect, useMemo, useRef, Suspense } from "react";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import Link from "next/link";
+import { HugeiconsIcon } from "@hugeicons/react";
+import { AiSearch02Icon } from "@hugeicons/core-free-icons";
+import ProductCard from "@/components/UI/ProductCard";
+import ProductCardSkeleton from "@/components/UI/ProductCardSkeleton";
+import Filters from "@/modules/features/Filters";
+import { useProductSearchInfinite } from "@/lib/products/hooks";
+import { SEARCH_PAGE_SIZE } from "@/lib/products/queries";
+import type { SearchSortOption } from "@/lib/products/types";
 
-const supabase = createClient(
-  process.env.NEXT_PUBLIC_SUPABASE_URL!,
-  process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
-);
-
-const PAGE_SIZE = 10;
+function normalizeSearchSort(raw: string | null): SearchSortOption {
+  if (
+    raw === "relevance" ||
+    raw === "newest" ||
+    raw === "price_asc" ||
+    raw === "price_desc" ||
+    raw === "popular"
+  ) {
+    return raw;
+  }
+  return "relevance";
+}
 
 function SearchFeedContent() {
+  const router = useRouter();
+  const pathname = usePathname();
   const searchParams = useSearchParams();
-  const query = searchParams.get('q') || '';
 
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const [products, setProducts] = useState<any[]>([]);
-  const [loading, setLoading] = useState(false);
-  const [sortBy, setSortBy] = useState('relevance');
+  // Single source of truth: query comes directly from URL (?q=), driven by Navbar search
+  const urlQuery = (searchParams.get("q") || "").trim();
+  const urlCategory = searchParams.get("category") || null;
+  const urlSort = normalizeSearchSort(searchParams.get("sort"));
 
-  // FIX: Use refs for ALL background tracking so the observer doesn't loop
-  const offsetRef = useRef(0);
-  const hasMoreRef = useRef(true);
-  const isFetchingRef = useRef(false);
-  const loadingRef = useRef(false);
-  
-  const cachedEmbeddingRef = useRef<number[] | null>(null);
-  const lastQueryRef = useRef<string>('');
+  const updateUrlParams = useCallback(
+    (updates: { category?: string | null; sort?: SearchSortOption }) => {
+      const next = new URLSearchParams(searchParams.toString());
+      next.delete("minPrice");
+      next.delete("maxPrice");
+
+      if (updates.category !== undefined) {
+        if (updates.category) {
+          next.set("category", updates.category);
+        } else {
+          next.delete("category");
+        }
+      }
+
+      if (updates.sort !== undefined) {
+        if (updates.sort && updates.sort !== "relevance") {
+          next.set("sort", updates.sort);
+        } else {
+          next.delete("sort");
+        }
+      }
+
+      const qs = next.toString();
+      router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
+    },
+    [pathname, router, searchParams]
+  );
+
+  const {
+    data,
+    isLoading,
+    isFetching,
+    isFetchingNextPage,
+    isError,
+    error,
+    hasNextPage,
+    fetchNextPage,
+    refetch,
+  } = useProductSearchInfinite({
+    query: urlQuery,
+    category: urlCategory,
+    sortBy: urlSort,
+    limit: SEARCH_PAGE_SIZE,
+  });
+
+  const products = useMemo(
+    () => data?.pages.flatMap((page) => page.items) ?? [],
+    [data]
+  );
+
   const observerTarget = useRef<HTMLDivElement>(null);
 
-  const fetchSearchResults = useCallback(async (
-    currentOffset: number, 
-    searchQuery: string, 
-    currentSort: string,
-    isReset: boolean = false
-  ) => {
-    if (isFetchingRef.current || !searchQuery.trim()) return;
-    
-    isFetchingRef.current = true;
-    loadingRef.current = true;
-    setLoading(true);
-
-    let queryEmbedding = cachedEmbeddingRef.current;
-
-    // FIX: Only clear cached AI vector if the actual query text changed
-    if (isReset && lastQueryRef.current !== searchQuery) {
-      cachedEmbeddingRef.current = null;
-      queryEmbedding = null;
-    }
-
-    if (!queryEmbedding && isReset) {
-      try {
-        const { data: embeddingData } = await supabase.functions.invoke(
-          'generate-query-embedding',
-          { body: { query: searchQuery } }
-        );
-        if (embeddingData?.embedding) {
-          queryEmbedding = embeddingData.embedding;
-          cachedEmbeddingRef.current = queryEmbedding;
-        }
-      } catch (err) {
-        console.error("AI Embedding failed, falling back to keywords:", err);
-      }
-    }
-
-    lastQueryRef.current = searchQuery;
-
-    const { data, error } = await supabase.rpc('get_ai_search_results', {
-      p_search_query: searchQuery,
-      p_embedding: queryEmbedding,
-      p_limit: PAGE_SIZE,
-      p_offset: currentOffset,
-      p_sort_by: currentSort 
-    });
-
-    if (!error && data) {
-      setProducts((prev) => (isReset ? data : [...prev, ...data]));
-      const more = data.length === PAGE_SIZE;
-      hasMoreRef.current = more;
-      offsetRef.current = currentOffset + PAGE_SIZE;
-    }
-
-    loadingRef.current = false;
-    setLoading(false);
-    isFetchingRef.current = false;
-  }, []);
-
-  // Initial Load & Reset Feed when Query or Sort changes
   useEffect(() => {
-    if (query.trim()) {
-      offsetRef.current = 0;
-      hasMoreRef.current = true;
-      setProducts([]); 
-      fetchSearchResults(0, query, sortBy, true);
-    } else {
-      setProducts([]);
-      setLoading(false);
-    }
-  }, [query, sortBy, fetchSearchResults]); 
-  // Notice searchParams is NOT in the dependency array above to prevent infinite resets
+    const target = observerTarget.current;
+    if (!target || !hasNextPage || !urlQuery) return;
 
-  // Infinite Scroll Observer
-  useEffect(() => {
     const observer = new IntersectionObserver(
       (entries) => {
-        // Read directly from refs to guarantee fresh data without triggering re-renders
-        if (
-          entries[0].isIntersecting && 
-          hasMoreRef.current && 
-          !loadingRef.current && 
-          !isFetchingRef.current && 
-          query.trim()
-        ) {
-          fetchSearchResults(offsetRef.current, query, sortBy);
+        if (entries[0]?.isIntersecting && hasNextPage && !isFetchingNextPage) {
+          fetchNextPage();
         }
       },
-      { threshold: 0.1, rootMargin: '100px' }
+      { threshold: 0.1, rootMargin: "150px" }
     );
 
-    const currentTarget = observerTarget.current;
-    if (currentTarget) observer.observe(currentTarget);
-    
-    return () => { 
-      if (currentTarget) observer.unobserve(currentTarget); 
-    };
-  }, [query, sortBy, fetchSearchResults]);
+    observer.observe(target);
+    return () => observer.disconnect();
+  }, [hasNextPage, isFetchingNextPage, fetchNextPage, urlQuery]);
 
-  if (!query.trim()) {
-    return <div className="text-center py-16 text-gray-500 font-medium">Type something in the search bar to begin.</div>;
-  }
+  const handleClearFilters = useCallback(() => {
+    updateUrlParams({
+      category: null,
+      sort: "relevance",
+    });
+  }, [updateUrlParams]);
 
   return (
-    <div className="w-full flex flex-col gap-4">
-      
-      {/* Header Row: Contains Results Count and Filters */}
-      <div className="flex justify-between items-center w-full">
-        <h2 className="text-md font-medium text-gray-600 truncate">
-          Search results for "{query}"
-        </h2>
-        <Filters currentSort={sortBy} onSortChange={setSortBy} />
+    <div className="w-full flex flex-col gap-5 p-4 sm:p-0">
+      <div className="flex flex-row items-center justify-between gap-2 pb-3 border-b border-gray-200 min-w-0">
+        {urlQuery ? (
+          <div className="flex items-center gap-2 min-w-0 flex-1">
+            <h1 className="text-base sm:text-xl font-general font-bold tracking-tight text-gray-900 truncate">
+              Results for{" "}
+              <span className="text-blue-600">&ldquo;{urlQuery}&rdquo;</span>
+            </h1>
+            {isFetching && !isLoading && !isFetchingNextPage && (
+              <span className="text-xs font-general font-medium text-gray-400 shrink-0 hidden sm:inline">
+                Updating...
+              </span>
+            )}
+          </div>
+        ) : (
+          <h1 className="text-base sm:text-xl font-general font-bold tracking-tight text-gray-900 truncate min-w-0 flex-1">
+            Search Products
+          </h1>
+        )}
+
+        <Filters
+          mode="search"
+          category={urlCategory}
+          sortBy={urlSort}
+          onCategoryChange={(nextCat) => updateUrlParams({ category: nextCat })}
+          onSortChange={(nextSort) =>
+            updateUrlParams({ sort: normalizeSearchSort(nextSort) })
+          }
+        />
       </div>
 
-      <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-4">
-        {products.map((product, index) => (
-          <ProductCard
-            key={`${product.id}-${index}`}
-            id={product.id}
-            title={product.title}
-            price={product.price}
-            discount={product.discount > 0 ? `${product.discount}%` : null}
-            image={Array.isArray(product.image_urls) && product.image_urls.length > 0 ? product.image_urls[0] : null}
-          />
-        ))}
-
-        {loading && Array.from({ length: PAGE_SIZE }).map((_, i) => (
-          <ProductCardSkeleton key={`skeleton-${i}`} />
-        ))}
-      </div>
-
-      {!loading && products.length === 0 && (
-        <div className="text-center py-16 text-gray-600 font-general font-medium flex flex-col items-center gap-4">
-            <HugeiconsIcon icon={AiSearch02Icon} size={25} />
-            <p>No results found for "{query}"</p>
+      {!urlQuery ? (
+        <div className="text-center py-16 text-gray-500 font-general font-medium flex flex-col items-center gap-3">
+          <HugeiconsIcon icon={AiSearch02Icon} size={28} />
+          <p className="text-sm">
+            Use the search bar above to search templates, courses, notes, and guides.
+          </p>
+          <Link
+            href="/discover"
+            className="px-4 py-2 rounded-lg text-xs font-general font-semibold bg-neutral-900 text-white hover:bg-neutral-800 transition-colors"
+          >
+            Browse all products
+          </Link>
         </div>
-      )}
+      ) : isError ? (
+        <div className="flex flex-col items-center justify-center py-16 gap-3 text-center">
+          <p className="text-sm font-general font-medium text-red-600">
+            {error instanceof Error
+              ? error.message
+              : "Search failed. Please try again."}
+          </p>
+          <button
+            type="button"
+            onClick={() => refetch()}
+            className="px-4 py-2 rounded-lg text-xs font-general font-semibold bg-neutral-900 text-white hover:bg-neutral-800 cursor-pointer"
+          >
+            Retry Search
+          </button>
+        </div>
+      ) : (
+        <>
+          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-2.5 sm:gap-3">
+            {products.map((product, index) => (
+              <ProductCard
+                key={product.id}
+                id={product.id}
+                title={product.title}
+                price={product.price}
+                discount={product.discount}
+                category={product.category}
+                image={product.thumbnail_url}
+                priority={index < 5}
+              />
+            ))}
 
-      <div ref={observerTarget} className="h-4 w-full" />
+            {(isLoading || isFetchingNextPage) &&
+              Array.from({ length: isLoading ? 10 : 5 }).map((_, i) => (
+                <ProductCardSkeleton key={`skeleton-${i}`} />
+              ))}
+          </div>
+
+          {!isLoading && !isFetching && products.length === 0 && (
+            <div className="text-center py-16 text-gray-600 font-general font-medium flex flex-col items-center gap-3">
+              <HugeiconsIcon icon={AiSearch02Icon} size={28} />
+              <p>No results found for &ldquo;{urlQuery}&rdquo;</p>
+              {urlCategory && (
+                <button
+                  type="button"
+                  onClick={handleClearFilters}
+                  className="px-4 py-2 rounded-lg text-xs font-general font-semibold bg-gray-100 hover:bg-gray-200 text-gray-800 cursor-pointer"
+                >
+                  Clear active filters
+                </button>
+              )}
+            </div>
+          )}
+
+          {hasNextPage && !isFetchingNextPage && (
+            <div className="flex justify-center pt-2">
+              <button
+                type="button"
+                onClick={() => fetchNextPage()}
+                className="px-5 py-2 rounded-xl text-sm font-general font-medium bg-gray-100 hover:bg-gray-200 text-gray-800 transition-colors cursor-pointer"
+              >
+                Load more results
+              </button>
+            </div>
+          )}
+
+          <div ref={observerTarget} className="h-4 w-full" />
+        </>
+      )}
     </div>
   );
 }
 
-// Export wrapped in Suspense to satisfy Next.js App Router requirements
 export default function SearchProductFeed() {
   return (
-    <Suspense fallback={
-      <div className="w-full">
-         <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-4">
-          {Array.from({ length: PAGE_SIZE }).map((_, i) => (
-            <ProductCardSkeleton key={`fallback-${i}`} />
-          ))}
-         </div>
-      </div>
-    }>
+    <Suspense
+      fallback={
+        <div className="w-full p-4 sm:p-0">
+          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-2.5 sm:gap-3">
+            {Array.from({ length: 10 }).map((_, i) => (
+              <ProductCardSkeleton key={`fallback-${i}`} />
+            ))}
+          </div>
+        </div>
+      }
+    >
       <SearchFeedContent />
     </Suspense>
   );

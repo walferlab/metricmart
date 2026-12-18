@@ -1,15 +1,21 @@
 "use client";
 
-import { Cancel01Icon, CloudSavingDone01Icon, Download01Icon, FileFavouriteIcon } from "@hugeicons/core-free-icons";
+import {
+  Cancel01Icon,
+  CheckmarkCircle02Icon,
+  CloudSavingDone01Icon,
+  Copy01Icon,
+  Download01Icon,
+  FileFavouriteIcon,
+} from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { useState, useEffect, useCallback, useRef } from "react";
-
-// ── Types ──────────────────────────────────────────────────────────────────
 
 interface DownloadModalProps {
   isOpen: boolean;
   onClose: () => void;
   saleId: string;
+  orderId?: string | null;
   productTitle: string;
 }
 
@@ -18,33 +24,30 @@ interface FileInfo {
   fileSize: string;
   fileType: string;
   contentType: string;
+  orderId?: string | null;
 }
 
-// ── Component ──────────────────────────────────────────────────────────────
+export default function DownloadModal(props: DownloadModalProps) {
+  if (!props.isOpen || !props.saleId) return null;
+  return <DownloadModalInner key={props.saleId} {...props} />;
+}
 
-export default function DownloadModal({
-  isOpen,
+function DownloadModalInner({
   onClose,
   saleId,
+  orderId,
   productTitle,
 }: DownloadModalProps) {
   const [fileInfo, setFileInfo] = useState<FileInfo | null>(null);
-  const [infoLoading, setInfoLoading] = useState(false);
+  const [infoLoading, setInfoLoading] = useState(true);
   const [infoError, setInfoError] = useState("");
   const [downloading, setDownloading] = useState(false);
   const [downloadError, setDownloadError] = useState("");
+  const [copiedOrderId, setCopiedOrderId] = useState(false);
   const overlayRef = useRef<HTMLDivElement>(null);
 
-  // Fetch file info from S3 when modal opens
   useEffect(() => {
-    if (!isOpen || !saleId) return;
-
-    setFileInfo(null);
-    setInfoError("");
-    setDownloadError("");
-
     const controller = new AbortController();
-    setInfoLoading(true);
 
     fetch(`/api/checkout/download?saleId=${saleId}&info=1`, {
       signal: controller.signal,
@@ -63,24 +66,23 @@ export default function DownloadModal({
       .finally(() => setInfoLoading(false));
 
     return () => controller.abort();
-  }, [isOpen, saleId]);
+  }, [saleId]);
 
-  // Close on Escape
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && isOpen) onClose();
+      if (e.key === "Escape" && !downloading) onClose();
     };
     document.addEventListener("keydown", handler);
     return () => document.removeEventListener("keydown", handler);
-  }, [isOpen, onClose]);
+  }, [downloading, onClose]);
 
-  // Lock body scroll while open
   useEffect(() => {
-    document.body.style.overflow = isOpen ? "hidden" : "";
-    return () => { document.body.style.overflow = ""; };
-  }, [isOpen]);
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.body.style.overflow = "";
+    };
+  }, []);
 
-  // ── Download ──────────────────────────────────────────────────────────────
   const handleDownload = useCallback(async () => {
     setDownloading(true);
     setDownloadError("");
@@ -94,7 +96,6 @@ export default function DownloadModal({
         return;
       }
 
-      // Trigger browser download via a temporary anchor
       const a = document.createElement("a");
       a.href = data.downloadUrl;
       a.download = data.fileName ?? fileInfo?.fileName ?? "download.pdf";
@@ -109,7 +110,18 @@ export default function DownloadModal({
     }
   }, [saleId, fileInfo]);
 
-  if (!isOpen) return null;
+  const effectiveOrderId = orderId || fileInfo?.orderId || null;
+
+  const handleCopyOrder = useCallback(async () => {
+    if (!effectiveOrderId) return;
+    try {
+      await navigator.clipboard.writeText(effectiveOrderId);
+      setCopiedOrderId(true);
+      window.setTimeout(() => setCopiedOrderId(false), 2000);
+    } catch {
+      // Ignore clipboard failure
+    }
+  }, [effectiveOrderId]);
 
   return (
     <div
@@ -118,8 +130,11 @@ export default function DownloadModal({
       role="dialog"
       aria-modal="true"
       aria-label="Download your file"
-      className="fixed inset-0 z-50 "
-      style={{ background: "rgba(126, 126, 126, 0.733)", backdropFilter: "blur(2px)" }}
+      className="fixed inset-0 z-50"
+      style={{
+        background: "rgba(126, 126, 126, 0.733)",
+        backdropFilter: "blur(2px)",
+      }}
       onClick={(e) => {
         if (e.target === overlayRef.current && !downloading) onClose();
       }}
@@ -129,15 +144,10 @@ export default function DownloadModal({
         className="
           absolute bottom-0 sm:bottom-1/2 left-1/2 -translate-x-1/2 sm:translate-y-1/2 bg-white rounded-t-2xl sm:rounded-2xl
           w-full sm:max-w-md
-          shadow-xl overflow-hidden
-          animate-[dm-slideUp_0.28s_cubic-bezier(0.16,1,0.3,1)_both]
+          shadow-xl overflow-hidden max-h-[90vh] overflow-y-auto scrollbar-none
         "
       >
         <style>{`
-          @keyframes dm-slideUp {
-            from { transform: translateY(40px); opacity: 0; }
-            to   { transform: translateY(0);    opacity: 1; }
-          }
           @keyframes dm-spin { to { transform: rotate(360deg); } }
           .dm-spinner {
             border-radius: 50%;
@@ -146,41 +156,75 @@ export default function DownloadModal({
           }
         `}</style>
 
-        {/* ── Header ── */}
-        <div className="flex items-center justify-between px-5 pt-5 pb-3 border-b border-neutral-100">
-          <div className="flex flex-col gap-0.5">
+        <div className="flex items-center justify-between px-5 pt-5 pb-3 border-b border-neutral-100 gap-2">
+          <div className="flex flex-col gap-0.5 min-w-0">
             <span className="text-[12px] font-medium font-general tracking-normal text-neutral-400">
               Download your file
             </span>
-            <h2 className="text-sm font-semibold text-neutral-900 leading-snug max-w-[280px] truncate">
+            <h2 className="text-sm font-semibold text-neutral-900 leading-snug truncate">
               {productTitle}
             </h2>
           </div>
           {!downloading && (
-            <div className="flex items-center justify-center rounded-full bg-neutral-100 hover:bg-neutral-200 transition-colors cursor-pointer p-1">
-              <HugeiconsIcon icon={Cancel01Icon} size={18} onClick={onClose} id="download-modal-close-btn" className="" />
-            </div>
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Close download modal"
+              className="flex items-center justify-center rounded-full bg-neutral-100 hover:bg-neutral-200 transition-colors cursor-pointer p-1.5 shrink-0"
+            >
+              <HugeiconsIcon icon={Cancel01Icon} size={18} />
+            </button>
           )}
         </div>
 
-        {/* ── Content ── */}
         <div className="px-5 py-5 flex flex-col gap-4">
-
-          {/* Success badge */}
           <div className="flex flex-col items-center gap-2 py-2">
-            <HugeiconsIcon icon={CloudSavingDone01Icon} size={32} color="#165aa3ff" />
-            <p className="text-sm font-semibold text-neutral-900 font-general">Your file is ready!</p>
+            <HugeiconsIcon
+              icon={CloudSavingDone01Icon}
+              size={32}
+              color="#165aa3ff"
+            />
+            <p className="text-sm font-semibold text-neutral-900 font-general">
+              Your file is ready!
+            </p>
             <p className="text-xs text-neutral-500 font-medium text-center font-general">
-              Download your file below. The link is valid for <strong>1 hour</strong>.
+              Download your file below. The link is valid for{" "}
+              <strong>1 hour</strong>.
             </p>
           </div>
 
-          {/* ── File info card ── */}
+          {effectiveOrderId && (
+            <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 bg-neutral-50 border border-neutral-200 rounded-lg text-xs font-general">
+              <span className="text-neutral-500 font-medium">Order ID</span>
+              <div className="flex items-center gap-1.5 min-w-0">
+                <code className="font-mono text-neutral-900 break-all">
+                  {effectiveOrderId}
+                </code>
+                <button
+                  type="button"
+                  onClick={handleCopyOrder}
+                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-neutral-200 hover:bg-neutral-300 text-neutral-800 cursor-pointer shrink-0"
+                >
+                  <HugeiconsIcon
+                    icon={copiedOrderId ? CheckmarkCircle02Icon : Copy01Icon}
+                    size={12}
+                  />
+                  <span>{copiedOrderId ? "Copied" : "Copy"}</span>
+                </button>
+              </div>
+            </div>
+          )}
+
           {infoLoading && (
             <div className="flex items-center justify-center py-3 gap-2 text-xs text-neutral-400 font-general">
               <span
                 className="dm-spinner"
-                style={{ width: 16, height: 16, border: "2px solid #e5e5e5", borderTopColor: "#737373" }}
+                style={{
+                  width: 16,
+                  height: 16,
+                  border: "2px solid #e5e5e5",
+                  borderTopColor: "#737373",
+                }}
               />
               <p>Loading info</p>
             </div>
@@ -199,23 +243,31 @@ export default function DownloadModal({
 
           {fileInfo && !infoLoading && (
             <div className="flex items-center gap-3 p-3 bg-neutral-50 border border-neutral-200 rounded-lg">
-              <HugeiconsIcon icon={FileFavouriteIcon} size={28} color="#3279c4ff" />
+              <HugeiconsIcon
+                icon={FileFavouriteIcon}
+                size={28}
+                color="#3279c4ff"
+              />
               <div className="flex flex-col gap-0.5 min-w-0">
-                <p className="text-sm font-cabinet font-semibold text-neutral-900 truncate">{fileInfo.fileName}</p>
+                <p className="text-sm font-cabinet font-semibold text-neutral-900 truncate">
+                  {fileInfo.fileName}
+                </p>
                 <div className="flex items-center gap-2 text-xs text-neutral-400">
                   <span className="px-1.5 py-0.5 bg-neutral-200 rounded text-[10px] font-semibold text-neutral-600 uppercase tracking-wide">
                     {fileInfo.fileType}
                   </span>
-                  <span className="font-general font-medium">{fileInfo.fileSize}</span>
+                  <span className="font-general font-medium">
+                    {fileInfo.fileSize}
+                  </span>
                 </div>
               </div>
             </div>
           )}
 
-          {/* ── Download button ── */}
           {!infoError && (
             <button
               id="dm-download-btn"
+              type="button"
               onClick={handleDownload}
               disabled={downloading || infoLoading}
               className="
@@ -231,7 +283,12 @@ export default function DownloadModal({
                 <>
                   <span
                     className="dm-spinner"
-                    style={{ width: 18, height: 18, border: "2px solid #ffffff55", borderTopColor: "#fff" }}
+                    style={{
+                      width: 18,
+                      height: 18,
+                      border: "2px solid #ffffff55",
+                      borderTopColor: "#fff",
+                    }}
                   />
                   Preparing Download…
                 </>
@@ -245,12 +302,13 @@ export default function DownloadModal({
           )}
 
           {downloadError && (
-            <p className="text-[11px] text-red-500 text-center font-general font-medium">{downloadError}</p>
+            <p className="text-[11px] text-red-500 text-center font-general font-medium">
+              {downloadError}
+            </p>
           )}
 
-          {/* Trust note */}
           <p className="text-[11px] text-neutral-400 text-center font-general font-medium">
-            Secure link · expires in 1 hour · single-use download
+            Secure link · expires in 1 hour · verified purchase access
           </p>
         </div>
       </div>

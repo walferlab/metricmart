@@ -1,40 +1,65 @@
 "use client";
 
-import { Cancel01Icon, PartyIcon, RupeeShieldIcon } from "@hugeicons/core-free-icons";
+import Link from "next/link";
+import {
+  Cancel01Icon,
+  CheckmarkCircle02Icon,
+  Copy01Icon,
+  Download01Icon,
+  PartyIcon,
+  RupeeShieldIcon,
+} from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
-import { Span } from "next/dist/trace";
 import { useState, useEffect, useCallback, useRef } from "react";
 
-// ── Types ──────────────────────────────────────────────────────────────────
+export interface VerifiedPurchaseReceipt {
+  orderId: string;
+  saleId: string;
+  productTitle?: string | null;
+  amountPaid?: number;
+  paidAt?: string | null;
+  utr?: string | null;
+}
 
 interface CheckoutModalProps {
   isOpen: boolean;
   onClose: () => void;
-  /** Called with the new saleId immediately after server-verified payment. */
-  onPaymentSuccess: (saleId: string) => void;
+  /** Called when buyer clicks Download or closes after server-verified ZapUPI payment. */
+  onPaymentSuccess: (saleId: string, orderId?: string) => void;
   productId: string;
   productTitle: string;
-  /** Raw price string/number from DB e.g. "₹299" or 299 */
   price: string | number;
-  /** Product-level discount from DB (e.g. "10" = 10%) */
   discount?: string | number | null;
+  /** Set when returning from ZapUPI hosted payment redirect (?zap_order=...). */
+  initialOrderId?: string | null;
 }
 
-interface OrderDetails {
-  orderId: string;
+interface QuoteDetails {
   amount: number;
-  amountInPaise: number;
   currency: string;
-  keyId: string;
   basePrice: number;
   productDiscount: number | null;
   priceAfterProductDiscount: number;
   coupon: { code: string; discountPercent: number; label: string } | null;
 }
 
-type ModalStep = "bill" | "processing" | "error";
+interface ZapUpiOrderResponse extends QuoteDetails {
+  orderId: string;
+  status?: string;
+  saleId?: string;
+  paymentUrl: string | null;
+  payId: string | null;
+  upiButton: string | null;
+  paymentImageUrl: string | null;
+}
 
-// ── Helpers ────────────────────────────────────────────────────────────────
+type ModalStep =
+  | "bill"
+  | "creating"
+  | "awaiting_upi"
+  | "verifying"
+  | "paid"
+  | "error";
 
 const fmt = (n: number) =>
   new Intl.NumberFormat("en-IN", {
@@ -43,197 +68,311 @@ const fmt = (n: number) =>
     maximumFractionDigits: 2,
   }).format(n);
 
-function loadRazorpayScript(): Promise<boolean> {
-  return new Promise((resolve) => {
-    if (typeof window === "undefined") return resolve(false);
-    if (document.getElementById("razorpay-sdk")) return resolve(true);
-    const script = document.createElement("script");
-    script.id = "razorpay-sdk";
-    script.src = "https://checkout.razorpay.com/v1/checkout.js";
-    script.onload = () => resolve(true);
-    script.onerror = () => resolve(false);
-    document.body.appendChild(script);
-  });
+function createClientIdempotencyKey(): string {
+  if (
+    typeof crypto !== "undefined" &&
+    typeof crypto.randomUUID === "function"
+  ) {
+    return crypto.randomUUID().replace(/-/g, "");
+  }
+  return `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 14)}`;
 }
 
-// ── Component ──────────────────────────────────────────────────────────────
+export default function CheckoutModal(props: CheckoutModalProps) {
+  if (!props.isOpen) return null;
+  return (
+    <CheckoutModalInner
+      key={`${props.productId}-${props.initialOrderId ?? "new"}`}
+      {...props}
+    />
+  );
+}
 
-export default function CheckoutModal({
-  isOpen,
+function CheckoutModalInner({
   onClose,
   onPaymentSuccess,
   productId,
   productTitle,
   price,
   discount,
+  initialOrderId = null,
 }: CheckoutModalProps) {
-  const [step, setStep] = useState<ModalStep>("bill");
+  const [step, setStep] = useState<ModalStep>(
+    initialOrderId ? "verifying" : "bill"
+  );
   const [couponInput, setCouponInput] = useState("");
   const [couponError, setCouponError] = useState("");
   const [couponLoading, setCouponLoading] = useState(false);
-  const [order, setOrder] = useState<OrderDetails | null>(null);
+  const [quote, setQuote] = useState<QuoteDetails | null>(null);
+  const [idempotencyKey, setIdempotencyKey] = useState<string>(() =>
+    createClientIdempotencyKey()
+  );
+  const [activeOrder, setActiveOrder] = useState<ZapUpiOrderResponse | null>(
+    null
+  );
+  const [verifyingOrderId, setVerifyingOrderId] = useState<string | null>(
+    initialOrderId
+  );
+  const [receipt, setReceipt] = useState<VerifiedPurchaseReceipt | null>(null);
+  const [copiedOrderId, setCopiedOrderId] = useState(false);
   const [errorMsg, setErrorMsg] = useState("");
   const overlayRef = useRef<HTMLDivElement>(null);
+  const isSubmittingRef = useRef(false);
 
-  // Parse local price for initial display — server always recomputes the real amount
   const numPrice = parseFloat(String(price).replace(/[^0-9.]/g, ""));
-  const numDiscount = parseFloat(String(discount || "0").replace(/[^0-9.]/g, ""));
+  const numDiscount = parseFloat(
+    String(discount || "0").replace(/[^0-9.]/g, "")
+  );
   const hasProductDiscount = !isNaN(numDiscount) && numDiscount > 0;
   const isPercentage =
-    String(discount || "").includes("%") || (numDiscount > 0 && numDiscount <= 100);
+    String(discount || "").includes("%") ||
+    (numDiscount > 0 && numDiscount <= 100);
   const localDiscounted = hasProductDiscount
-    ? Math.max(0, isPercentage ? numPrice - (numPrice * numDiscount) / 100 : numPrice - numDiscount)
+    ? Math.max(
+        0,
+        isPercentage
+          ? numPrice - (numPrice * numDiscount) / 100
+          : numPrice - numDiscount
+      )
     : numPrice;
 
-  // Reset all state when modal opens
-  useEffect(() => {
-    if (isOpen) {
-      setStep("bill");
-      setCouponInput("");
-      setCouponError("");
-      setOrder(null);
-      setErrorMsg("");
-    }
-  }, [isOpen]);
+  const isBusy = step === "creating" || step === "verifying";
 
-  // Close on Escape (not while processing)
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && isOpen && step !== "processing") onClose();
+      if (e.key === "Escape" && !isBusy) onClose();
     };
     document.addEventListener("keydown", handler);
     return () => document.removeEventListener("keydown", handler);
-  }, [isOpen, step, onClose]);
+  }, [isBusy, onClose]);
 
-  // Lock body scroll while open
   useEffect(() => {
-    document.body.style.overflow = isOpen ? "hidden" : "";
-    return () => { document.body.style.overflow = ""; };
-  }, [isOpen]);
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.body.style.overflow = "";
+    };
+  }, []);
 
-  // ── Apply coupon ──────────────────────────────────────────────────────────
-  // Hits create-order with coupon; server validates against DB
+  const verifyOrderStatus = useCallback(
+    async (
+      orderId: string
+    ): Promise<"paid" | "failed" | "expired" | "pending" | "processing"> => {
+      const res = await fetch("/api/payments/zapupi/status", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ orderId }),
+      });
+      const data = (await res.json()) as {
+        orderId?: string;
+        status?: string;
+        saleId?: string;
+        productTitle?: string | null;
+        amountPaid?: number;
+        paidAt?: string | null;
+        utr?: string | null;
+        error?: string;
+      };
+
+      if (!res.ok) {
+        throw new Error(data.error ?? "Failed to verify payment status");
+      }
+
+      if (data.status === "paid" && data.saleId) {
+        setReceipt({
+          orderId: data.orderId ?? orderId,
+          saleId: data.saleId,
+          productTitle: data.productTitle ?? productTitle,
+          amountPaid: data.amountPaid,
+          paidAt: data.paidAt,
+          utr: data.utr,
+        });
+        setStep("paid");
+        return "paid";
+      }
+
+      if (
+        data.status === "failed" ||
+        data.status === "expired" ||
+        data.status === "refunded"
+      ) {
+        throw new Error(data.error ?? `Payment ${data.status}`);
+      }
+
+      return data.status === "processing" ? "processing" : "pending";
+    },
+    [productTitle]
+  );
+
+  useEffect(() => {
+    if (!verifyingOrderId) return;
+    if (step !== "verifying" && step !== "awaiting_upi") return;
+
+    let cancelled = false;
+    let attempts = 0;
+    const maxAttempts = 20;
+
+    const runCheck = async () => {
+      try {
+        const result = await verifyOrderStatus(verifyingOrderId);
+        if (cancelled) return;
+        if (result === "pending" || result === "processing") {
+          attempts += 1;
+          if (attempts === 1 && step === "verifying") {
+            setStep("awaiting_upi");
+          }
+          if (attempts < maxAttempts) {
+            timer = window.setTimeout(runCheck, 3000);
+          }
+        }
+      } catch (err: unknown) {
+        if (cancelled) return;
+        setErrorMsg(
+          err instanceof Error ? err.message : "Payment verification failed"
+        );
+        setStep("error");
+      }
+    };
+
+    let timer = window.setTimeout(runCheck, step === "verifying" ? 0 : 3000);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [verifyingOrderId, step, verifyOrderStatus]);
+
   const applyCoupon = useCallback(async () => {
-    if (!couponInput.trim()) return;
+    if (!couponInput.trim() || couponLoading || isBusy) return;
     setCouponError("");
     setCouponLoading(true);
     try {
-      const res = await fetch("/api/checkout/create-order", {
+      const res = await fetch("/api/payments/zapupi/quote", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ productId, couponCode: couponInput.trim() }),
+        body: JSON.stringify({
+          productId,
+          couponCode: couponInput.trim(),
+        }),
       });
       const data = await res.json();
       if (!res.ok) {
         setCouponError(data.error ?? "Invalid coupon");
         return;
       }
-      setOrder(data as OrderDetails);
+      setQuote(data as QuoteDetails);
+      setIdempotencyKey(createClientIdempotencyKey());
     } catch {
       setCouponError("Network error. Please try again.");
     } finally {
       setCouponLoading(false);
     }
-  }, [productId, couponInput]);
+  }, [productId, couponInput, couponLoading, isBusy]);
 
   const removeCoupon = useCallback(() => {
+    if (isBusy) return;
     setCouponInput("");
     setCouponError("");
-    setOrder(null);
-  }, []);
+    setQuote(null);
+    setIdempotencyKey(createClientIdempotencyKey());
+  }, [isBusy]);
 
-  // ── Pay Now ───────────────────────────────────────────────────────────────
   const handlePayNow = useCallback(async () => {
-    setStep("processing");
+    if (isSubmittingRef.current || isBusy) return;
+    isSubmittingRef.current = true;
+    setStep("creating");
     setErrorMsg("");
 
     try {
-      const sdkLoaded = await loadRazorpayScript();
-      if (!sdkLoaded) {
-        throw new Error("Could not load Razorpay SDK. Please disable your ad-blocker and retry.");
+      if (activeOrder && activeOrder.paymentUrl) {
+        window.location.assign(activeOrder.paymentUrl);
+        return;
       }
 
-      // Create a plain order if no coupon order exists yet
-      let currentOrder = order;
-      if (!currentOrder) {
-        const res = await fetch("/api/checkout/create-order", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ productId }),
-        });
-        const data = await res.json();
-        if (!res.ok) throw new Error(data.error ?? "Failed to create order");
-        currentOrder = data as OrderDetails;
-        setOrder(currentOrder);
-      }
-
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const Razorpay = (window as any).Razorpay;
-      if (!Razorpay) throw new Error("Razorpay not available");
-
-      const rzp = new Razorpay({
-        key: currentOrder.keyId,
-        amount: currentOrder.amountInPaise,
-        currency: currentOrder.currency,
-        name: "PDF Lovers",
-        description: productTitle,
-        order_id: currentOrder.orderId,
-        theme: { color: "#0f0f0f" },
-
-        handler: async (response: {
-          razorpay_order_id: string;
-          razorpay_payment_id: string;
-          razorpay_signature: string;
-        }) => {
-          try {
-            const verifyRes = await fetch("/api/checkout/verify-payment", {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({
-                razorpayOrderId: response.razorpay_order_id,
-                razorpayPaymentId: response.razorpay_payment_id,
-                razorpaySignature: response.razorpay_signature,
-                productId,
-                couponCode: currentOrder!.coupon?.code ?? null,
-              }),
-            });
-            const verifyData = await verifyRes.json();
-
-            if (!verifyRes.ok || !verifyData.success) {
-              throw new Error(verifyData.error ?? "Payment verification failed");
-            }
-
-            // Hand off to parent — parent opens DownloadModal, this modal closes
-            onPaymentSuccess(verifyData.saleId);
-          } catch (err: unknown) {
-            const msg = err instanceof Error ? err.message : "Verification failed";
-            setErrorMsg(msg);
-            setStep("error");
-          }
-        },
-
-        modal: {
-          // User dismissed Razorpay popup without paying
-          ondismiss: () => setStep("bill"),
-        },
+      const res = await fetch("/api/payments/zapupi/create-order", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          productId,
+          couponCode: quote?.coupon?.code ?? null,
+          idempotencyKey,
+        }),
       });
+      const data = (await res.json()) as ZapUpiOrderResponse & {
+        error?: string;
+        needsReconcile?: boolean;
+      };
 
-      rzp.open();
+      if (!res.ok) {
+        if (data.needsReconcile && data.orderId) {
+          setVerifyingOrderId(data.orderId);
+          setStep("verifying");
+          return;
+        }
+        throw new Error(data.error ?? "Failed to create ZapUPI payment order");
+      }
+
+      if (data.status === "paid" && data.saleId) {
+        setReceipt({
+          orderId: data.orderId,
+          saleId: data.saleId,
+          productTitle,
+          amountPaid: data.amount,
+        });
+        setStep("paid");
+        return;
+      }
+
+      setActiveOrder(data);
+      setVerifyingOrderId(data.orderId);
+
+      if (data.paymentUrl) {
+        window.location.assign(data.paymentUrl);
+        return;
+      }
+
+      setStep("awaiting_upi");
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : "Payment failed";
-      setErrorMsg(msg);
+      setErrorMsg(err instanceof Error ? err.message : "Payment failed");
+      setStep("error");
+    } finally {
+      isSubmittingRef.current = false;
+    }
+  }, [isBusy, activeOrder, productId, quote, idempotencyKey, productTitle]);
+
+  const handleManualStatusRecheck = useCallback(async () => {
+    if (!verifyingOrderId || isBusy) return;
+    setStep("verifying");
+    setErrorMsg("");
+    try {
+      const result = await verifyOrderStatus(verifyingOrderId);
+      if (result === "pending" || result === "processing") {
+        setStep("awaiting_upi");
+      }
+    } catch (err: unknown) {
+      setErrorMsg(
+        err instanceof Error ? err.message : "Payment verification failed"
+      );
       setStep("error");
     }
-  }, [order, productId, productTitle, onPaymentSuccess]);
+  }, [verifyingOrderId, isBusy, verifyOrderStatus]);
 
-  // ── Derived display values ─────────────────────────────────────────────────
-  const displayBase = order?.basePrice ?? numPrice;
-  const displayProductDiscount = order?.productDiscount ?? (hasProductDiscount ? numDiscount : null);
-  const displayAfterProductDiscount = order?.priceAfterProductDiscount ?? localDiscounted;
-  const displayCoupon = order?.coupon ?? null;
-  const displayTotal = order?.amount ?? localDiscounted;
+  const handleCopyOrderId = useCallback(async (orderId: string) => {
+    try {
+      await navigator.clipboard.writeText(orderId);
+      setCopiedOrderId(true);
+      window.setTimeout(() => setCopiedOrderId(false), 2000);
+    } catch {
+      // Ignore clipboard failure
+    }
+  }, []);
 
-  if (!isOpen) return null;
+  const displayBase = quote?.basePrice ?? numPrice;
+  const displayProductDiscount =
+    quote?.productDiscount ?? (hasProductDiscount ? numDiscount : null);
+  const displayAfterProductDiscount =
+    quote?.priceAfterProductDiscount ?? localDiscounted;
+  const displayCoupon = quote?.coupon ?? null;
+  const displayTotal = quote?.amount ?? localDiscounted;
 
   return (
     <div
@@ -241,27 +380,22 @@ export default function CheckoutModal({
       id="checkout-modal-overlay"
       role="dialog"
       aria-modal="true"
-      aria-label="Secure Checkout"
+      aria-label="Secure ZapUPI Checkout"
       className="fixed inset-0 z-50 flex items-end sm:items-center justify-center"
       style={{ background: "rgba(0,0,0,0.55)", backdropFilter: "blur(4px)" }}
       onClick={(e) => {
-        if (e.target === overlayRef.current && step !== "processing") onClose();
+        if (e.target === overlayRef.current && !isBusy) onClose();
       }}
     >
       <div
         id="checkout-modal-panel"
         className="
-         absolute bottom-0 sm:bottom-1/2 left-1/2 -translate-x-1/2 sm:translate-y-1/2 bg-white rounded-t-2xl sm:rounded-2xl
+          absolute bottom-0 sm:bottom-1/2 left-1/2 -translate-x-1/2 sm:translate-y-1/2 bg-white rounded-t-2xl sm:rounded-2xl
           w-full sm:max-w-md
-          shadow-xl overflow-hidden
-          animate-[dm-slideUp_0.28s_cubic-bezier(0.16,1,0.3,1)_both]
+          shadow-xl overflow-hidden max-h-[90vh] overflow-y-auto scrollbar-none
         "
       >
         <style>{`
-          @keyframes slideUp {
-            from { transform: translateY(40px); opacity: 0; }
-            to   { transform: translateY(0);    opacity: 1; }
-          }
           @keyframes co-spin { to { transform: rotate(360deg); } }
           .co-spinner {
             width: 20px; height: 20px;
@@ -272,86 +406,95 @@ export default function CheckoutModal({
           }
         `}</style>
 
-        {/* ── Header ── */}
-        <div className="flex items-center justify-between px-5 pt-5 pb-3 border-b border-neutral-100">
-          <div className="flex flex-col gap-0.5">
+        {/* Header */}
+        <div className="flex items-center justify-between px-5 pt-5 pb-3 border-b border-neutral-100 gap-2">
+          <div className="flex flex-col gap-0.5 min-w-0">
             <span className="text-xs font-medium font-general text-neutral-500">
-              Secure Checkout
+              {step === "paid" ? "Order Confirmed" : "Secure UPI Checkout"}
             </span>
-            <h2 className="text-sm font-semibold text-neutral-900 leading-snug max-w-[280px] truncate">
+            <h2 className="text-sm font-semibold text-neutral-900 leading-snug truncate">
               {productTitle}
             </h2>
           </div>
-          {step !== "processing" && (
-            <div className="flex items-center justify-center rounded-full bg-neutral-100 hover:bg-neutral-200 transition-colors cursor-pointer p-1">
-              <HugeiconsIcon icon={Cancel01Icon} size={18} onClick={onClose} id="download-modal-close-btn" className="" />
-            </div>
+          {!isBusy && (
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Close checkout"
+              className="flex items-center justify-center rounded-full bg-neutral-100 hover:bg-neutral-200 transition-colors cursor-pointer p-1.5 shrink-0"
+            >
+              <HugeiconsIcon icon={Cancel01Icon} size={18} />
+            </button>
           )}
         </div>
 
-        {/* ── Content ── */}
+        {/* Content */}
         <div className="px-5 py-4 flex flex-col gap-4">
-
-          {/* ══ STEP: bill ══ */}
           {step === "bill" && (
             <>
-              {/* Coupon Input */}
               <div className="flex flex-col gap-2">
-
                 {displayCoupon ? (
-                  <div className="flex items-center justify-between px-3 py-2.5 bg-blue-50 rounded-lg">
-                    <span className="text-xs font-semibold text-blue-800 tracking-wide">
-                      &nbsp;{displayCoupon.code}
+                  <div className="flex items-center justify-between gap-2 px-3 py-2.5 bg-blue-50 rounded-lg">
+                    <span className="text-xs font-semibold text-blue-800 tracking-wide truncate">
+                      {displayCoupon.code}
                       <span className="ml-2 font-medium text-blue-700">
                         ({displayCoupon.label})
                       </span>
                     </span>
                     <button
                       id="co-remove-coupon-btn"
+                      type="button"
                       onClick={removeCoupon}
-                      className="text-xs font-medium text-red-700 hover:text-red-500 underline underline-offset-2 transition-colors cursor-pointer"
+                      className="text-xs font-medium text-red-700 hover:text-red-500 underline underline-offset-2 transition-colors cursor-pointer shrink-0"
                     >
                       Remove
                     </button>
                   </div>
                 ) : (
-                    <div className="relative">
-                      <input 
-                        id="co-coupon-input"
-                        value={couponInput}
-                        onChange={(e) => {
-                          setCouponInput(e.target.value.toUpperCase());
-                          setCouponError("");
-                        }}
-                        onKeyDown={(e) => { if (e.key === "Enter") applyCoupon(); }}
-                        placeholder="Have a coupon code?"
-                        maxLength={20}
-                        type="text" 
-                        className="px-3 pr-4 py-2 w-full rounded-lg font-general font-medium uppercase text-black/80 text-sm border border-neutral-300 focus:outline-none focus:border-blue-600" />
+                  <div className="relative">
+                    <input
+                      id="co-coupon-input"
+                      value={couponInput}
+                      onChange={(e) => {
+                        setCouponInput(e.target.value.toUpperCase());
+                        setCouponError("");
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") applyCoupon();
+                      }}
+                      placeholder="Have a coupon code?"
+                      maxLength={20}
+                      type="text"
+                      className="px-3 pr-16 py-2 w-full rounded-lg font-general font-medium uppercase text-black/80 text-sm border border-neutral-300 focus:outline-none focus:border-blue-600"
+                    />
 
-                        <button
-                          id="co-apply-coupon-btn"
-                          onClick={applyCoupon}
-                          disabled={!couponInput.trim() || couponLoading}
-                          className="
-                            absolute right-2 top-1/2 -translate-y-1/2
-                            text-xs font-medium
-                            bg-none text-blue-600
-                            disabled:opacity-60
-                            transition-colors cursor-pointer disabled:cursor-not-allowed
-                          "
-                        >
-                          {couponLoading ? <span className="italic">Applying..</span> : "Apply"}
-                        </button>
-                    </div>
+                    <button
+                      id="co-apply-coupon-btn"
+                      type="button"
+                      onClick={applyCoupon}
+                      disabled={!couponInput.trim() || couponLoading}
+                      className="
+                        absolute right-2.5 top-1/2 -translate-y-1/2
+                        text-xs font-medium text-blue-600
+                        disabled:opacity-60 transition-colors cursor-pointer disabled:cursor-not-allowed
+                      "
+                    >
+                      {couponLoading ? (
+                        <span className="italic">Applying..</span>
+                      ) : (
+                        "Apply"
+                      )}
+                    </button>
+                  </div>
                 )}
 
                 {couponError && (
-                  <p className="text-[11px] text-red-500 mt-0.5">{couponError}</p>
+                  <p className="text-[11px] text-red-500 mt-0.5">
+                    {couponError}
+                  </p>
                 )}
               </div>
 
-              {/* ── Bill Breakdown ── */}
               <div className="flex flex-col rounded-xl border border-neutral-100 bg-neutral-50 overflow-hidden">
                 <BillRow label="Original Price" value={fmt(displayBase)} />
 
@@ -374,73 +517,246 @@ export default function CheckoutModal({
                 <div className="border-t border-neutral-200 mx-3" />
 
                 <div className="flex items-center justify-between px-4 py-3">
-                  <span className="text-sm font-semibold text-neutral-900">Total Payable</span>
-                  <span className="text-xl font-cabinet font-semibold text-neutral-900 tracking-wide">{fmt(displayTotal)}</span>
+                  <span className="text-sm font-semibold text-neutral-900">
+                    Total Payable
+                  </span>
+                  <span className="text-xl font-cabinet font-semibold text-neutral-900 tracking-wide">
+                    {fmt(displayTotal)}
+                  </span>
                 </div>
               </div>
 
-              {/* Savings callout */}
-              {(displayBase - displayTotal) > 0 && (
+              {displayBase - displayTotal > 0 && (
                 <div className="flex items-center gap-2 px-3 py-2 bg-blue-50 rounded-xl border border-blue-100">
                   <HugeiconsIcon icon={PartyIcon} size={18} />
                   <span className="text-[12px] text-blue-800 font-medium">
-                    You&apos;re saving <strong>{fmt(displayBase - displayTotal)}</strong> on this purchase!
+                    You&apos;re saving{" "}
+                    <strong>{fmt(displayBase - displayTotal)}</strong> on this
+                    purchase!
                   </span>
                 </div>
               )}
 
-              {/* Pay Button */}
               <button
                 id="co-pay-now-btn"
+                type="button"
+                disabled={isBusy || couponLoading}
                 onClick={handlePayNow}
                 className="
                   w-full py-3.5 rounded-xl text-sm font-semibold
                   bg-neutral-900 text-white
                   hover:bg-neutral-700 active:scale-[0.98]
+                  disabled:opacity-60 disabled:cursor-not-allowed
                   transition-all duration-150 cursor-pointer
                   flex items-center justify-center gap-2
                 "
               >
                 <LockIcon />
-                Pay  {fmt(displayTotal)} 
+                Pay {fmt(displayTotal)} via ZapUPI
               </button>
 
-              {/* Trust badge */}
               <div className="flex items-center font-medium justify-center gap-1.5 text-xs text-neutral-500">
                 <HugeiconsIcon icon={RupeeShieldIcon} size={16} />
-                Secured by Razorpay · 256-bit SSL encrypted
+                Secured by ZapUPI · Instant UPI verification
               </div>
             </>
           )}
 
-          {/* ══ STEP: processing ══ */}
-          {step === "processing" && (
+          {(step === "creating" || step === "verifying") && (
             <div className="flex flex-col items-center gap-3 py-6">
-              <span className="co-spinner" style={{ width: 32, height: 32, borderWidth: 3 }} />
-              <p className="text-sm font-general font-medium text-neutral-500 text-center">Opening secure payment…</p>
+              <span
+                className="co-spinner"
+                style={{ width: 32, height: 32, borderWidth: 3 }}
+              />
+              <p className="text-sm font-general font-medium text-neutral-600 text-center">
+                {step === "creating"
+                  ? "Creating secure ZapUPI order…"
+                  : "Verifying your UPI payment with ZapUPI…"}
+              </p>
             </div>
           )}
 
-          {/* ══ STEP: error ══ */}
+          {step === "awaiting_upi" && (
+            <div className="flex flex-col items-center gap-3 py-3 text-center">
+              <span
+                className="co-spinner"
+                style={{ width: 28, height: 28, borderWidth: 3 }}
+              />
+              <p className="text-sm font-semibold text-neutral-900 font-general">
+                Waiting for UPI payment confirmation
+              </p>
+              <p className="text-xs text-neutral-500 font-general max-w-xs break-all">
+                Order <span className="font-mono">{verifyingOrderId}</span> is
+                pending. Complete the UPI payment and we will unlock your file
+                automatically once verified.
+              </p>
+
+              <div className="flex flex-wrap items-center justify-center gap-2 w-full pt-1">
+                {activeOrder?.upiButton && (
+                  <a
+                    href={activeOrder.upiButton}
+                    className="w-full py-2.5 rounded-xl text-sm font-semibold bg-blue-600 text-white hover:bg-blue-700 transition-colors text-center"
+                  >
+                    Open UPI App
+                  </a>
+                )}
+
+                <button
+                  type="button"
+                  onClick={handleManualStatusRecheck}
+                  className="px-4 py-2 rounded-xl text-xs font-semibold border border-neutral-200 text-neutral-700 hover:bg-neutral-50 transition-colors cursor-pointer"
+                >
+                  Check Payment Status
+                </button>
+
+                {activeOrder?.paymentUrl && (
+                  <a
+                    href={activeOrder.paymentUrl}
+                    className="px-4 py-2 rounded-xl text-xs font-medium text-blue-600 hover:underline"
+                  >
+                    Reopen ZapUPI
+                  </a>
+                )}
+              </div>
+            </div>
+          )}
+
+          {step === "paid" && receipt && (
+            <div className="flex flex-col gap-4">
+              <div className="flex flex-col items-center text-center gap-1.5 py-2">
+                <HugeiconsIcon
+                  icon={CheckmarkCircle02Icon}
+                  size={36}
+                  className="text-emerald-600"
+                />
+                <p className="text-base font-general font-bold tracking-tight text-neutral-900">
+                  Payment Verified!
+                </p>
+                <p className="text-xs font-general text-neutral-500">
+                  Your purchase is confirmed and ready to download.
+                </p>
+              </div>
+
+              <div className="flex flex-col rounded-xl border border-neutral-200 bg-neutral-50 divide-y divide-neutral-200/80 text-xs font-general">
+                <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5">
+                  <span className="text-neutral-500 font-medium">Order ID</span>
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    <code className="font-mono text-neutral-900 bg-white border border-neutral-200 px-2 py-0.5 rounded break-all">
+                      {receipt.orderId}
+                    </code>
+                    <button
+                      type="button"
+                      onClick={() => handleCopyOrderId(receipt.orderId)}
+                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-neutral-200/80 hover:bg-neutral-300 text-neutral-800 cursor-pointer shrink-0"
+                    >
+                      <HugeiconsIcon
+                        icon={
+                          copiedOrderId ? CheckmarkCircle02Icon : Copy01Icon
+                        }
+                        size={12}
+                      />
+                      <span>{copiedOrderId ? "Copied" : "Copy"}</span>
+                    </button>
+                  </div>
+                </div>
+
+                <div className="flex items-center justify-between gap-2 px-3.5 py-2.5">
+                  <span className="text-neutral-500 font-medium">Product</span>
+                  <span className="text-neutral-900 font-medium text-right truncate max-w-[200px]">
+                    {receipt.productTitle || productTitle}
+                  </span>
+                </div>
+
+                <div className="flex items-center justify-between gap-2 px-3.5 py-2.5">
+                  <span className="text-neutral-500 font-medium">
+                    Amount Paid
+                  </span>
+                  <span className="text-neutral-900 font-semibold">
+                    {fmt(receipt.amountPaid ?? displayTotal)}
+                  </span>
+                </div>
+
+                {receipt.paidAt && (
+                  <div className="flex items-center justify-between gap-2 px-3.5 py-2.5">
+                    <span className="text-neutral-500 font-medium">
+                      Payment Date
+                    </span>
+                    <span className="text-neutral-900 font-medium text-right">
+                      {new Intl.DateTimeFormat("en-IN", {
+                        dateStyle: "medium",
+                        timeStyle: "short",
+                      }).format(new Date(receipt.paidAt))}
+                    </span>
+                  </div>
+                )}
+
+                {receipt.utr && (
+                  <div className="flex items-center justify-between gap-2 px-3.5 py-2.5">
+                    <span className="text-neutral-500 font-medium">UTR</span>
+                    <code className="font-mono text-neutral-800">
+                      {receipt.utr}
+                    </code>
+                  </div>
+                )}
+              </div>
+
+              <div className="flex flex-col gap-2">
+                <button
+                  type="button"
+                  onClick={() =>
+                    onPaymentSuccess(receipt.saleId, receipt.orderId)
+                  }
+                  className="w-full py-3 rounded-xl text-sm font-semibold font-general bg-blue-500 text-white hover:bg-blue-600 transition-colors cursor-pointer flex items-center justify-center gap-2"
+                >
+                  <HugeiconsIcon icon={Download01Icon} size={17} />
+                  <span>Download Your File</span>
+                </button>
+
+                <Link
+                  href="/orders"
+                  onClick={onClose}
+                  className="w-full py-2.5 rounded-xl text-xs font-semibold font-general text-center border border-neutral-200 text-neutral-700 hover:bg-neutral-50 transition-colors"
+                >
+                  View in Order History
+                </Link>
+              </div>
+            </div>
+          )}
+
           {step === "error" && (
             <div className="flex flex-col items-center gap-4 py-4">
               <div className="text-center flex flex-col gap-1">
-                <p className="text-sm font-semibold font- text-neutral-900">Payment Failed</p>
+                <p className="text-sm font-semibold text-neutral-900">
+                  Payment Failed
+                </p>
                 <p className="text-xs text-red-500 max-w-[280px] mx-auto">
                   {errorMsg || "An error occurred. Please try again."}
                 </p>
               </div>
-              <button
-                id="co-retry-btn"
-                onClick={() => setStep("bill")}
-                className="
-                  px-6 py-2.5 rounded-xl text-sm font-semibold
-                  border border-neutral-200 text-neutral-700
-                  hover:bg-neutral-50 transition-colors cursor-pointer
-                "
-              >
-                Try Again
-              </button>
+              <div className="flex flex-wrap items-center justify-center gap-2">
+                {verifyingOrderId && (
+                  <button
+                    type="button"
+                    onClick={handleManualStatusRecheck}
+                    className="px-4 py-2 rounded-xl text-xs font-semibold border border-neutral-200 text-neutral-700 hover:bg-neutral-50 transition-colors cursor-pointer"
+                  >
+                    Recheck Status
+                  </button>
+                )}
+                <button
+                  id="co-retry-btn"
+                  type="button"
+                  onClick={() => {
+                    setVerifyingOrderId(null);
+                    setActiveOrder(null);
+                    setIdempotencyKey(createClientIdempotencyKey());
+                    setStep("bill");
+                  }}
+                  className="px-5 py-2 rounded-xl text-xs font-semibold bg-neutral-900 text-white hover:bg-neutral-700 transition-colors cursor-pointer"
+                >
+                  Try Again
+                </button>
+              </div>
             </div>
           )}
         </div>
@@ -448,8 +764,6 @@ export default function CheckoutModal({
     </div>
   );
 }
-
-// ── Sub-components ──────────────────────────────────────────────────────────
 
 function BillRow({
   label,
@@ -460,12 +774,16 @@ function BillRow({
   value: string;
   accent?: "blue";
 }) {
-  const valueColor =
-    accent === "blue" ? "#5c85f6ff" : "#111827";
+  const valueColor = accent === "blue" ? "#5c85f6ff" : "#111827";
   return (
     <div className="flex items-center justify-between px-4 py-2.5">
-      <span className="text-xs text-neutral-500 max-w-[55%] leading-snug font-medium">{label}</span>
-      <span className="text-xs font-medium text-right" style={{ color: valueColor }}>
+      <span className="text-xs text-neutral-500 max-w-[55%] leading-snug font-medium">
+        {label}
+      </span>
+      <span
+        className="text-xs font-medium text-right"
+        style={{ color: valueColor }}
+      >
         {value}
       </span>
     </div>
@@ -474,7 +792,16 @@ function BillRow({
 
 function LockIcon() {
   return (
-    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+    <svg
+      width="14"
+      height="14"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2.2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
       <rect x="3" y="11" width="18" height="11" rx="2" ry="2" />
       <path d="M7 11V7a5 5 0 0 1 10 0v4" />
     </svg>

@@ -1,66 +1,56 @@
 import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
-import {
-  S3Client,
-  GetObjectCommand,
-  HeadObjectCommand,
-} from "@aws-sdk/client-s3";
-import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { createAdminClient } from "@/utils/SupabaseAdmin";
+import { createClient as createServerClient } from "@/utils/SupabaseServer";
+import {
+  createPrivateSignedDownloadUrl,
+  getPrivateAssetMetadata,
+} from "@/lib/storage/supabaseStorage";
 
-// UPDATED Regex: Matches exactly 11 alphanumeric characters
 const ID_RE = /^[a-zA-Z0-9]{11}$/;
 
-function buildS3Client() {
-  const region = process.env.AWS_S3_REGION;
-  const accessKeyId = process.env.AWS_S3_ACCESS_KEY_ID;
-  const secretAccessKey = process.env.AWS_S3_SECRET_ACCESS_KEY;
-
-  if (!region || !accessKeyId || !secretAccessKey) {
-    throw new Error("Missing AWS S3 environment variables");
-  }
-
-  return new S3Client({ region, credentials: { accessKeyId, secretAccessKey } });
-}
-
-function extractS3Key(assetUrl: string, bucket: string): string {
-  let key: string;
-  if (assetUrl.startsWith("s3://")) {
-    key = assetUrl.replace(/^s3:\/\/[^/]+\//, "");
-  } else if (assetUrl.startsWith("http")) {
-    const pathname = new URL(assetUrl).pathname.replace(/^\//, "");
-    const bucketPrefix = `${bucket}/`;
-    key = pathname.startsWith(bucketPrefix)
-      ? pathname.slice(bucketPrefix.length)
-      : pathname;
-  } else {
-    key = assetUrl;
-  }
-
-  // Block path traversal
-  if (key.includes("..") || key.startsWith("/")) {
-    throw new Error("Invalid asset key");
-  }
-  return key;
-}
-
-async function authorizeAndLoad(saleId: string): Promise<{
-  s3Key: string;
-  productTitle: string;
-  bucket: string;
+async function authorizeAndLoadProduct(saleId: string): Promise<{
   assetUrl: string;
+  productTitle: string;
+  orderId: string | null;
+  paymentProvider: string | null;
 }> {
   const cookieStore = await cookies();
   const purchaseCookie = cookieStore.get(`purchase_${saleId}`);
-
-  if (!purchaseCookie || purchaseCookie.value !== saleId) {
-    throw Object.assign(new Error("Unauthorized"), { status: 403 });
-  }
+  const hasValidCookie = Boolean(
+    purchaseCookie && purchaseCookie.value === saleId
+  );
 
   const admin = createAdminClient();
+
+  if (!hasValidCookie) {
+    const serverSupabase = await createServerClient();
+    const {
+      data: { user },
+    } = await serverSupabase.auth.getUser();
+
+    if (!user) {
+      throw Object.assign(new Error("Unauthorized"), { status: 403 });
+    }
+
+    const { data: ownedTx } = await admin
+      .from("payment_transactions")
+      .select("id")
+      .eq("sale_id", saleId)
+      .eq("buyer_user_id", user.id)
+      .eq("status", "paid")
+      .maybeSingle();
+
+    if (!ownedTx) {
+      throw Object.assign(new Error("Unauthorized"), { status: 403 });
+    }
+  }
+
   const { data: sale, error: saleError } = await admin
     .from("sales")
-    .select("product_id, status")
+    .select(
+      "product_id, status, payment_provider, provider_order_id, razorpay_payment_id"
+    )
     .eq("id", saleId)
     .single();
 
@@ -82,17 +72,12 @@ async function authorizeAndLoad(saleId: string): Promise<{
     throw Object.assign(new Error("Product file not available"), { status: 404 });
   }
 
-  const bucket = process.env.AWS_S3_BUCKET_NAME;
-  if (!bucket) throw new Error("AWS_S3_BUCKET_NAME not configured");
-
-  const s3Key = extractS3Key(product.asset_url, bucket);
-  return { s3Key, productTitle: product.title ?? "download", bucket, assetUrl: product.asset_url };
-}
-
-function formatFileSize(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  return {
+    assetUrl: product.asset_url,
+    productTitle: product.title ?? "download",
+    orderId: sale.provider_order_id ?? sale.razorpay_payment_id ?? null,
+    paymentProvider: sale.payment_provider ?? null,
+  };
 }
 
 export async function GET(req: Request) {
@@ -101,66 +86,54 @@ export async function GET(req: Request) {
     const saleId = searchParams.get("saleId");
     const info = searchParams.get("info") === "1";
 
-    // Validates against the 11-char alphanumeric format instead of UUID
     if (!saleId || !ID_RE.test(saleId)) {
       return NextResponse.json({ error: "Invalid saleId format" }, { status: 400 });
     }
 
-    let authorized;
+    let authorized: {
+      assetUrl: string;
+      productTitle: string;
+      orderId: string | null;
+      paymentProvider: string | null;
+    };
     try {
-      authorized = await authorizeAndLoad(saleId);
+      authorized = await authorizeAndLoadProduct(saleId);
     } catch (err: unknown) {
       const e = err as Error & { status?: number };
-      const status = e.status ?? 403;
-      return NextResponse.json({ error: e.message }, { status });
+      return NextResponse.json({ error: e.message }, { status: e.status ?? 403 });
     }
 
-    const { s3Key, productTitle, bucket } = authorized;
-    const s3 = buildS3Client();
+    const admin = createAdminClient();
 
     if (info) {
-      const head = await s3.send(
-        new HeadObjectCommand({ Bucket: bucket, Key: s3Key })
+      const metadata = await getPrivateAssetMetadata(
+        admin,
+        authorized.assetUrl,
+        authorized.productTitle
       );
-
-      const contentType = head.ContentType ?? "application/octet-stream";
-      const fileSize = head.ContentLength ?? 0;
-
-      const extMap: Record<string, string> = {
-        "application/pdf": "PDF",
-        "application/epub+zip": "EPUB",
-        "application/zip": "ZIP",
-        "application/x-zip-compressed": "ZIP",
-        "image/jpeg": "JPEG",
-        "image/png": "PNG",
-      };
-
-      const fileType = extMap[contentType] ?? contentType.split("/")[1]?.toUpperCase() ?? "FILE";
-      
       return NextResponse.json({
-        fileName: `${productTitle}.${fileType.toLowerCase()}`,
-        fileSize: formatFileSize(fileSize),
-        fileSizeBytes: fileSize,
-        fileType,
-        contentType,
+        ...metadata,
+        orderId: authorized.orderId,
+        paymentProvider: authorized.paymentProvider,
       });
     }
 
-    const safeFileName = encodeURIComponent(`${productTitle}.pdf`);
-    const command = new GetObjectCommand({
-      Bucket: bucket,
-      Key: s3Key,
-      ResponseContentDisposition: `attachment; filename="${safeFileName}"`,
-      ResponseContentType: "application/pdf",
+    const { downloadUrl, fileName } = await createPrivateSignedDownloadUrl(admin, {
+      assetUrl: authorized.assetUrl,
+      productTitle: authorized.productTitle,
+      expiresInSeconds: 3600,
     });
 
-    const signedUrl = await getSignedUrl(s3, command, { expiresIn: 3600 });
-    
     return NextResponse.json({
-      downloadUrl: signedUrl,
-      fileName: `${productTitle}.pdf`,
+      downloadUrl,
+      fileName,
     });
-  } catch (err) {
+  } catch (err: unknown) {
+    const e = err as Error & { status?: number };
+    const status = e.status ?? 500;
+    if (status === 404 || status === 400) {
+      return NextResponse.json({ error: e.message }, { status });
+    }
     console.error("[download] Unexpected error:", err);
     return NextResponse.json({ error: "Internal server error" }, { status: 500 });
   }

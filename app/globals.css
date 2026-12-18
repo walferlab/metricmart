@@ -5,9 +5,39 @@
   --font-cabinet: var(--font-cabinet);
 }
 
+html,
 body {
   background: #fdfdfd;
   margin: 0;
   padding: 0;
   box-sizing: border-box;
+  overflow-x: clip;
+  font-weight: 500;
+}
+
+/* Visually hide scrollbars across Chrome, Edge, Firefox, and Safari while preserving scrolling */
+*,
+*::before,
+*::after {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+*::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
+}
+
+.scrollbar-none,
+.scrollbar-hide {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.scrollbar-none::-webkit-scrollbar,
+.scrollbar-hide::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
 }

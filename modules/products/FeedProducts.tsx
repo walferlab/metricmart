@@ -1,143 +1,222 @@
-'use client';
+"use client";
 
-import { useEffect, useState, useRef, useCallback, Suspense } from 'react';
-import { useSearchParams } from 'next/navigation';
-import { createClient } from '@supabase/supabase-js';
-import ProductCard from '@/components/UI/ProductCard';
-import ProductCardSkeleton from '@/components/UI/ProductCardSkeleton';
+import { useCallback, useEffect, useMemo, useRef, Suspense } from "react";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import ProductCard from "@/components/UI/ProductCard";
+import ProductCardSkeleton from "@/components/UI/ProductCardSkeleton";
+import Filters from "@/modules/features/Filters";
+import { useCategoryProductsInfinite } from "@/lib/products/hooks";
+import { CATEGORY_PAGE_SIZE } from "@/lib/products/queries";
+import type { ProductSortOption } from "@/lib/products/types";
 
-const supabase = createClient(
-  process.env.NEXT_PUBLIC_SUPABASE_URL!,
-  process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
-);
+function normalizeSortParam(raw: string | null): ProductSortOption {
+  if (
+    raw === "price_asc" ||
+    raw === "price_desc" ||
+    raw === "popular" ||
+    raw === "newest"
+  ) {
+    return raw;
+  }
+  return "newest";
+}
 
-const PAGE_SIZE = 10;
-
-// Rename your original component so we can wrap it
 function FeedContent() {
+  const router = useRouter();
+  const pathname = usePathname();
   const searchParams = useSearchParams();
-  const tag = searchParams.get('tag') || null;
 
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const [products, setProducts] = useState<any[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [hasMore, setHasMore] = useState(true);
+  const urlCategory =
+    searchParams.get("category") || searchParams.get("tag") || null;
+  const urlSort = normalizeSortParam(searchParams.get("sort"));
 
-  // Use refs for values needed inside the observer callback
-  // to avoid recreating the observer on every state change
-  const isFetchingRef = useRef(false);
-  const offsetRef = useRef(0);
-  const hasMoreRef = useRef(true);
-  const loadingRef = useRef(true);
-  const tagRef = useRef(tag);
+  const updateUrlParams = useCallback(
+    (updates: { category?: string | null; sort?: ProductSortOption }) => {
+      const next = new URLSearchParams(searchParams.toString());
+      next.delete("tag");
+      next.delete("minPrice");
+      next.delete("maxPrice");
+
+      if (updates.category !== undefined) {
+        if (updates.category) {
+          next.set("category", updates.category);
+        } else {
+          next.delete("category");
+        }
+      }
+
+      if (updates.sort !== undefined) {
+        if (updates.sort && updates.sort !== "newest") {
+          next.set("sort", updates.sort);
+        } else {
+          next.delete("sort");
+        }
+      }
+
+      const qs = next.toString();
+      router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
+    },
+    [pathname, router, searchParams]
+  );
+
+  const {
+    data,
+    isLoading,
+    isFetching,
+    isFetchingNextPage,
+    isError,
+    error,
+    hasNextPage,
+    fetchNextPage,
+    refetch,
+  } = useCategoryProductsInfinite({
+    category: urlCategory,
+    sortBy: urlSort,
+    limit: CATEGORY_PAGE_SIZE,
+  });
+
+  const products = useMemo(
+    () => data?.pages.flatMap((page) => page.items) ?? [],
+    [data]
+  );
+
   const observerTarget = useRef<HTMLDivElement>(null);
 
-  const fetchProducts = useCallback(async (currentOffset: number, currentTag: string | null, isReset: boolean = false) => {
-    if (isFetchingRef.current) return;
-    isFetchingRef.current = true;
-    loadingRef.current = true;
-    setLoading(true);
-
-    const { data, error } = await supabase.rpc('get_main_feed', {
-      p_limit: PAGE_SIZE,
-      p_offset: currentOffset,
-      p_tag: currentTag,
-    });
-
-    if (!error && data) {
-      setProducts((prev) => (isReset ? data : [...prev, ...data]));
-      const more = data.length === PAGE_SIZE;
-      hasMoreRef.current = more;
-      setHasMore(more);
-      offsetRef.current = currentOffset + PAGE_SIZE;
-    }
-
-    loadingRef.current = false;
-    setLoading(false);
-    isFetchingRef.current = false;
-  }, []);
-
-  // Reset feed when tag changes
   useEffect(() => {
-    tagRef.current = tag;
-    offsetRef.current = 0;
-    hasMoreRef.current = true;
-    setProducts([]);
-    setHasMore(true);
-    fetchProducts(0, tag, true);
-  }, [tag, fetchProducts]);
+    const target = observerTarget.current;
+    if (!target || !hasNextPage) return;
 
-  // Infinite Scroll Observer — created only once, reads state via refs
-  useEffect(() => {
     const observer = new IntersectionObserver(
       (entries) => {
-        if (
-          entries[0].isIntersecting &&
-          hasMoreRef.current &&
-          !loadingRef.current &&
-          !isFetchingRef.current
-        ) {
-          fetchProducts(offsetRef.current, tagRef.current);
+        if (entries[0]?.isIntersecting && hasNextPage && !isFetchingNextPage) {
+          fetchNextPage();
         }
       },
-      { threshold: 0.1, rootMargin: '100px' }
+      { threshold: 0.1, rootMargin: "150px" }
     );
 
-    if (observerTarget.current) observer.observe(observerTarget.current);
-    const currentTarget = observerTarget.current;
-    
-    return () => {
-      if (currentTarget) observer.unobserve(currentTarget);
-    };
-  }, [fetchProducts]); 
+    observer.observe(target);
+    return () => observer.disconnect();
+  }, [hasNextPage, isFetchingNextPage, fetchNextPage]);
+
+  const handleClearFilters = useCallback(() => {
+    router.replace(pathname, { scroll: false });
+  }, [pathname, router]);
 
   return (
-    <div className="w-full">
-      {tag && (
-        <div className="mb-6 pb-4 border-b border-gray-200">
-          <h1 className="text-xl font-bold text-gray-800">
-            Showing category: <span className="text-blue-600">"{tag}"</span>
+    <div className="w-full flex flex-col gap-6 p-4 sm:p-0">
+      <div className="flex flex-row items-center justify-between gap-2 pb-3 border-b border-gray-200 min-w-0">
+        <div className="flex items-center gap-2 min-w-0 flex-1">
+          <h1 className="text-base sm:text-xl font-general font-bold tracking-tight text-gray-900 truncate">
+            {urlCategory ? (
+              <>
+                Category:{" "}
+                <span className="text-blue-600">&ldquo;{urlCategory}&rdquo;</span>
+              </>
+            ) : (
+              "Discover Products"
+            )}
           </h1>
+          {isFetching && !isLoading && !isFetchingNextPage && (
+            <span className="text-xs font-general font-medium text-gray-400 shrink-0 hidden sm:inline">
+              Updating...
+            </span>
+          )}
         </div>
-      )}
 
-      <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-4">
-        {products.map((product, index) => (
-          <ProductCard
-            key={`${product.id}-${index}`}
-            id={product.id}
-            title={product.title}
-            price={product.price}
-            discount={product.discount > 0 ? `${product.discount}%` : null}
-            image={Array.isArray(product.image_urls) && product.image_urls.length > 0 ? product.image_urls[0] : null}
-          />
-        ))}
-
-        {loading && Array.from({ length: PAGE_SIZE }).map((_, i) => (
-          <ProductCardSkeleton key={`skeleton-${i}`} />
-        ))}
+        <Filters
+          mode="listing"
+          category={urlCategory}
+          sortBy={urlSort}
+          onCategoryChange={(nextCat) => updateUrlParams({ category: nextCat })}
+          onSortChange={(nextSort) =>
+            updateUrlParams({ sort: normalizeSortParam(nextSort) })
+          }
+        />
       </div>
 
-      {!loading && products.length === 0 && (
-        <div className="text-center py-16 text-gray-500 font-medium">No products found {tag ? `in "${tag}"` : ''}.</div>
-      )}
+      {isError ? (
+        <div className="flex flex-col items-center justify-center py-16 gap-3 text-center">
+          <p className="text-sm font-general font-medium text-red-600">
+            {error instanceof Error ? error.message : "Could not load products."}
+          </p>
+          <button
+            type="button"
+            onClick={() => refetch()}
+            className="px-4 py-2 rounded-lg text-xs font-general font-semibold bg-neutral-900 text-white hover:bg-neutral-800 cursor-pointer"
+          >
+            Try Again
+          </button>
+        </div>
+      ) : (
+        <>
+          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-2.5 sm:gap-3">
+            {products.map((product, index) => (
+              <ProductCard
+                key={product.id}
+                id={product.id}
+                title={product.title}
+                price={product.price}
+                discount={product.discount}
+                category={product.category}
+                image={product.thumbnail_url}
+                priority={index < 5}
+              />
+            ))}
 
-      <div ref={observerTarget} className="h-4 w-full" />
+            {(isLoading || isFetchingNextPage) &&
+              Array.from({ length: isLoading ? 10 : 5 }).map((_, i) => (
+                <ProductCardSkeleton key={`skeleton-${i}`} />
+              ))}
+          </div>
+
+          {!isLoading && !isFetching && products.length === 0 && (
+            <div className="flex flex-col items-center justify-center py-16 gap-3 text-center">
+              <p className="text-gray-600 font-general font-medium">
+                No products match your current filters.
+              </p>
+              <button
+                type="button"
+                onClick={handleClearFilters}
+                className="px-4 py-2 rounded-lg text-xs font-general font-semibold bg-gray-100 hover:bg-gray-200 text-gray-800 cursor-pointer"
+              >
+                Reset filters
+              </button>
+            </div>
+          )}
+
+          {hasNextPage && !isFetchingNextPage && (
+            <div className="flex justify-center pt-2">
+              <button
+                type="button"
+                onClick={() => fetchNextPage()}
+                className="px-5 py-2 rounded-xl text-sm font-general font-medium bg-gray-100 hover:bg-gray-200 text-gray-800 transition-colors cursor-pointer"
+              >
+                Load more products
+              </button>
+            </div>
+          )}
+
+          <div ref={observerTarget} className="h-4 w-full" />
+        </>
+      )}
     </div>
   );
 }
 
 export default function MainProductFeed() {
   return (
-    <Suspense fallback={
-      <div className="w-full">
-         <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-4">
-          {Array.from({ length: PAGE_SIZE }).map((_, i) => (
-            <ProductCardSkeleton key={`fallback-${i}`} />
-          ))}
-         </div>
-      </div>
-    }>
+    <Suspense
+      fallback={
+        <div className="w-full p-4 sm:p-0">
+          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-2.5 sm:gap-3">
+            {Array.from({ length: 10 }).map((_, i) => (
+              <ProductCardSkeleton key={`fallback-${i}`} />
+            ))}
+          </div>
+        </div>
+      }
+    >
       <FeedContent />
     </Suspense>
   );

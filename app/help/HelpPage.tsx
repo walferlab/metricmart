@@ -18,7 +18,7 @@ const faqs = [
   },
   {
     question: "What payment methods do you accept?",
-    answer: "We use Razorpay for secure checkout. You can pay using credit or debit cards, UPI, Pay Later options, net banking, and various digital wallets.",
+    answer: "We use UPI Payment gateways for secure checkout. You can pay using credit or debit cards, UPI, Pay Later options, net banking, and various digital wallets.",
   },
   {
     question: "I couldn't download the file or I accidentally lost my PDF. What do I do?",
@@ -56,8 +56,8 @@ export default function HelpPage() {
   return (
     <main className="flex flex-col items-center p-4">
       <div className="flex flex-col items-center justify-center py-8 text-center">
-        <h1 className="text-4xl text-black/80 font-general font-black mb-2">Need help?</h1>
-        <p className="text-sm text-gray-400 font-general font-semibold">
+        <h1 className="text-4xl text-black/80 font-general font-black mb-2 tracking-tight">Need help?</h1>
+        <p className="text-sm text-gray-500 font-general font-medium">
           We&apos;re here to help you make the most of metricmart
         </p>
       </div>
@@ -107,7 +107,7 @@ export default function HelpPage() {
       </div>
 
       <div className="w-full flex flex-col gap-6 items-center mt-10">
-        <p className="text-2xl text-gray-500 font-general font-semibold">
+        <p className="text-2xl text-gray-500 font-general font-semibold tracking-tight">
           Send us your{' '}
           <span className="relative inline-block text-gray-800">
             message
@@ -124,7 +124,7 @@ export default function HelpPage() {
               <path d="M2,8 C20,2 60,0 98,7" />
             </svg>
           </span>{' '}
-          now
+          now!
         </p>
 
         <div className="flex flex-row gap-4">
@@ -135,28 +135,6 @@ export default function HelpPage() {
         </div>
       </div>      
 
-      {/* <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 sm:gap-6 my-10">
-        <div className="p-4 rounded-2xl bg-gray-100 hover:bg-gray-200">
-          <HugeiconsIcon icon={NewsIcon} size={26} strokeWidth={2} className="text-blue-400" />
-          <p className="text-sm text-gray-700 font-general font-semibold pt-1">Latest Updates</p>
-          <p className="text-xs text-blue-500 font-cabinet font-medium hover:underline cursor-pointer">Read Blog</p>
-        </div>
-        <div className="p-4 rounded-2xl bg-gray-100 hover:bg-gray-200">
-          <HugeiconsIcon icon={Agreement02Icon} size={26} strokeWidth={2} className="text-blue-400" />
-          <p className="text-sm text-gray-700 font-general font-semibold pt-1">Partership</p>
-          <p className="text-xs text-blue-500 font-cabinet font-medium hover:underline cursor-pointer">Join us</p>
-        </div>
-        <div className="p-4 rounded-2xl bg-gray-100 hover:bg-gray-200">
-          <HugeiconsIcon icon={Briefcase01Icon} size={26} strokeWidth={2} className="text-blue-400" />
-          <p className="text-sm text-gray-700 font-general font-semibold pt-1">Carrer</p>
-          <p className="text-xs text-blue-500 font-cabinet font-medium hover:underline cursor-pointer">Join Team</p>
-        </div>
-        <div className="p-4 rounded-2xl bg-gray-100 hover:bg-gray-200">
-          <HugeiconsIcon icon={Building03Icon} size={26} strokeWidth={2} className="text-blue-400" />
-          <p className="text-sm text-gray-700 font-general font-semibold pt-1">About us</p>
-          <p className="text-xs text-blue-500 font-cabinet font-medium hover:underline cursor-pointer">Know more</p>
-        </div>
-      </div> */}
     </main>
   );
 }

@@ -10,7 +10,7 @@ const Footer = ()=> {
                 <p className="text-sm font-general font-medium text-gray-600">by <a href="https://walferlab.com/" target="_blank" rel="noopener noreferrer" className="font-semibold text-blue-500 hover:underline">WalferLab</a></p>
             </div>
                 
-            <p className="text-xs font-general text-gray-500 text-center font-medium">@2026 metricmart. All rights reserved.</p>
+            <p className="text-xs font-general text-gray-500 text-center font-medium">2026 metricmart. All rights reserved.</p>
         </div>
     )
 }
