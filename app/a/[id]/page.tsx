@@ -1,6 +1,7 @@
 import ImageCarousel from "@/components/Products/ImageCarousel";
 import ProductDetails from "@/components/Products/ProductsDetails";
 import ProductQrCard from "@/components/Products/ProductQrCard";
+import ProductViewTracker from "@/components/Analytics/ProductViewTracker";
 import { getCachedProductDetails } from "@/lib/products/server";
 import { notFound } from "next/navigation";
 import type { Metadata } from "next";
@@ -76,6 +77,13 @@ export default async function ProductPage({
 
   return (
     <main className="flex flex-col items-center p-4 sm:p-6">
+      <ProductViewTracker
+        productId={product.id}
+        title={product.title}
+        category={product.category}
+        price={product.price}
+        discount={product.discount}
+      />
       <div className="grid grid-cols-1 md:grid-cols-[minmax(0,384px)_minmax(0,1fr)] gap-6 md:gap-10 max-w-4xl w-full items-start">
         <div className="order-1 md:col-start-1 md:row-start-1 w-full">
           <ImageCarousel images={product.image_urls} />

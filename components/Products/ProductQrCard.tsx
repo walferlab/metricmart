@@ -8,6 +8,7 @@ import {
   Share08Icon,
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
+import { trackButtonClick } from "@/lib/analytics";
 
 interface ProductQrCardProps {
   productTitle: string;
@@ -77,6 +78,11 @@ export default function ProductQrCard({
   const handleCopyLink = useCallback(async () => {
     try {
       await navigator.clipboard.writeText(canonicalUrl);
+      trackButtonClick({
+        label: "qr_copy_link",
+        location: "product_qr_card",
+        destination: canonicalUrl,
+      });
       setCopied(true);
       window.setTimeout(() => setCopied(false), 2000);
     } catch {
@@ -85,6 +91,11 @@ export default function ProductQrCard({
   }, [canonicalUrl]);
 
   const handleShare = useCallback(async () => {
+    trackButtonClick({
+      label: "qr_share_product",
+      location: "product_qr_card",
+      destination: canonicalUrl,
+    });
     if (typeof navigator !== "undefined" && typeof navigator.share === "function") {
       try {
         await navigator.share({

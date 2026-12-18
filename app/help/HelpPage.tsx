@@ -1,6 +1,6 @@
 "use client";
 import { useState } from "react";
-import { ArrowDown01Icon, InstagramIcon, MailLove01Icon, MessageFavourite02Icon, MessengerIcon } from "@hugeicons/core-free-icons";
+import { ArrowDown01Icon, InstagramIcon, MailLove01Icon, MessengerIcon, TelegramIcon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 
 const faqs = [
@@ -42,15 +42,15 @@ export default function HelpPage() {
   };
 
   const handleInstagram = () => {
-    window.open("https://www.instagram.com/metricmart.in/", "_blank");
+    window.open("https://www.instagram.com/walferlab/", "_blank");
   };
 
   const handleMessenger = () => {
-    window.open("https://m.me/walferlab", "_blank");
+    window.open("https://m.me/walfer.lab", "_blank");
   };
 
   const handleMessageFavourite = () => {
-    window.open("https://m.me/pdflovers_", "_blank");
+    window.open("https://t.me/metricmart", "_blank");
   };
 
   return (
@@ -131,7 +131,7 @@ export default function HelpPage() {
           <HugeiconsIcon icon={MailLove01Icon} onClick={()=>handleMail()} size={20} strokeWidth={2} className="text-blue-500 bg-gray-100 p-2 w-12 h-12 rounded-2xl cursor-pointer" />
           <HugeiconsIcon icon={InstagramIcon} onClick={()=>handleInstagram()} size={20} strokeWidth={2} className="text-blue-500 bg-gray-100 p-2 w-12 h-12 rounded-2xl cursor-pointer" />
           <HugeiconsIcon icon={MessengerIcon} onClick={()=>handleMessenger()} size={20} strokeWidth={2} className="text-blue-500 bg-gray-100 p-2 w-12 h-12 rounded-2xl cursor-pointer" />
-          <HugeiconsIcon icon={MessageFavourite02Icon} onClick={()=>handleMessageFavourite()} size={20} strokeWidth={2} className="text-blue-500 bg-gray-100 p-2 w-12 h-12 rounded-2xl cursor-pointer" />
+          <HugeiconsIcon icon={TelegramIcon} onClick={()=>handleMessageFavourite()} size={20} strokeWidth={2} className="text-blue-500 bg-gray-100 p-2 w-12 h-12 rounded-2xl cursor-pointer" />
         </div>
       </div>      
 

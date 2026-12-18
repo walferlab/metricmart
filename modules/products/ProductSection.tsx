@@ -1,10 +1,11 @@
 "use client";
 
-import type { ReactNode } from "react";
+import { useEffect, useMemo, type ReactNode } from "react";
 import Link from "next/link";
 import ProductCard from "@/components/UI/ProductCard";
 import ProductCardSkeleton from "@/components/UI/ProductCardSkeleton";
 import { useProductSection } from "@/lib/products/hooks";
+import { trackButtonClick, trackViewItemList } from "@/lib/analytics";
 import type { ProductCardItem, ProductSortOption } from "@/lib/products/types";
 
 export interface ProductSectionProps {
@@ -53,7 +54,26 @@ export default function ProductSection({
     enabled: !hasPreloaded,
   });
 
-  const products = initialProducts ?? data ?? [];
+  const products = useMemo(
+    () => initialProducts ?? data ?? [],
+    [initialProducts, data]
+  );
+  const listId = category ? `home_category_${category}` : `home_${sortBy}`;
+
+  useEffect(() => {
+    if (!products.length) return;
+    trackViewItemList({
+      listId,
+      listName: title,
+      items: products.map((product, index) => ({
+        item_id: product.id,
+        item_name: product.title,
+        item_category: product.category ?? undefined,
+        price: product.price,
+        index,
+      })),
+    });
+  }, [listId, title, products]);
 
   if (!hasPreloaded && isLoading) {
     return <ProductSectionSkeleton count={Math.min(limit, 5)} />;
@@ -73,6 +93,13 @@ export default function ProductSection({
 
         <Link
           href={destinationHref}
+          onClick={() =>
+            trackButtonClick({
+              label: "section_view_all",
+              location: listId,
+              destination: destinationHref,
+            })
+          }
           className="text-sm font-general font-medium text-blue-600 hover:text-blue-700 hover:underline underline-offset-2 shrink-0"
         >
           View all
@@ -89,6 +116,9 @@ export default function ProductSection({
             discount={product.discount}
             category={product.category}
             image={product.thumbnail_url}
+            listId={listId}
+            listName={title}
+            index={index}
             priority={prioritizeFirstImages && index < 5}
           />
         ))}

@@ -1,11 +1,12 @@
 "use client";
 
-import { memo, useMemo, useState } from "react";
+import { memo, useCallback, useMemo, useState } from "react";
 import { Sad02Icon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import Image from "next/image";
 import Link from "next/link";
 import { getOptimizedImageUrl } from "@/lib/products/images";
+import { trackSelectItem } from "@/lib/analytics";
 
 export interface ProductCardProps {
   id: string;
@@ -15,6 +16,9 @@ export interface ProductCardProps {
   discount?: number | string | null;
   category?: string | null;
   priority?: boolean;
+  listId?: string;
+  listName?: string;
+  index?: number;
 }
 
 const ProductCard = memo(function ProductCard({
@@ -23,7 +27,11 @@ const ProductCard = memo(function ProductCard({
   image,
   price,
   discount,
+  category,
   priority = false,
+  listId,
+  listName,
+  index,
 }: ProductCardProps) {
   const [failedUrl, setFailedUrl] = useState<string | null>(null);
 
@@ -49,8 +57,22 @@ const ProductCard = memo(function ProductCard({
     return trimmed && trimmed !== "0" && trimmed !== "0%" ? trimmed : null;
   }, [discount]);
 
+  const handleSelect = useCallback(() => {
+    trackSelectItem({
+      listId: listId || "catalog",
+      listName: listName || "Catalog",
+      item: {
+        item_id: id,
+        item_name: title,
+        item_category: category ?? undefined,
+        price,
+        index,
+      },
+    });
+  }, [listId, listName, id, title, category, price, index]);
+
   return (
-    <Link href={`/a/${id}`} className="group block">
+    <Link href={`/a/${id}`} onClick={handleSelect} className="group block">
       <div className="flex flex-col cursor-pointer">
         <div className="relative w-full border border-gray-200 rounded-xl overflow-hidden aspect-square flex items-center justify-center bg-gray-100">
           {imgError || !optimizedImage ? (

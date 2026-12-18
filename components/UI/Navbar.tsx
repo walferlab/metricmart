@@ -16,6 +16,11 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import LogoMain from "@/public/LOGO_MAIN.png";
 import { useSearchAutocomplete } from "@/lib/products/hooks";
 import { getOptimizedImageUrl } from "@/lib/products/images";
+import {
+  trackButtonClick,
+  trackSearch,
+  trackSelectItem,
+} from "@/lib/analytics";
 
 function AutocompleteDropdown({
   query,
@@ -54,7 +59,19 @@ function AutocompleteDropdown({
               <Link
                 key={item.id}
                 href={`/a/${item.id}`}
-                onClick={onSelectItem}
+                onClick={() => {
+                  trackSelectItem({
+                    listId: "navbar_autocomplete",
+                    listName: "Navbar Autocomplete",
+                    item: {
+                      item_id: item.id,
+                      item_name: item.title,
+                      item_category: item.category ?? undefined,
+                      price: item.price,
+                    },
+                  });
+                  onSelectItem();
+                }}
                 className="flex items-center gap-3 px-3.5 py-2.5 hover:bg-gray-50 transition-colors"
               >
                 <div className="w-10 h-10 rounded-lg bg-gray-100 border border-gray-200 overflow-hidden shrink-0 flex items-center justify-center">
@@ -150,6 +167,7 @@ const Navbar = () => {
   const navigateToSearch = (raw: string) => {
     const trimmed = raw.trim();
     if (!trimmed) return;
+    trackSearch({ searchTerm: trimmed });
     setIsDropdownOpen(false);
     setIsMobileSearchOpen(false);
     router.push(`/search?q=${encodeURIComponent(trimmed)}`);
@@ -275,6 +293,13 @@ const Navbar = () => {
 
             <Link
               href="/discover"
+              onClick={() =>
+                trackButtonClick({
+                  label: "nav_discover",
+                  location: "navbar",
+                  destination: "/discover",
+                })
+              }
               className="p-1.5 rounded-lg hover:bg-gray-100 shrink-0"
               aria-label="Discover products"
               title="Discover"
@@ -284,6 +309,13 @@ const Navbar = () => {
 
             <Link
               href="/orders"
+              onClick={() =>
+                trackButtonClick({
+                  label: "nav_orders",
+                  location: "navbar",
+                  destination: "/orders",
+                })
+              }
               className="p-1.5 rounded-lg hover:bg-gray-100 shrink-0"
               aria-label="My Orders"
               title="Orders"
@@ -293,6 +325,13 @@ const Navbar = () => {
 
             <Link
               href="/help"
+              onClick={() =>
+                trackButtonClick({
+                  label: "nav_help",
+                  location: "navbar",
+                  destination: "/help",
+                })
+              }
               className="p-1.5 rounded-lg hover:bg-gray-100 shrink-0"
               aria-label="Help and FAQ"
               title="Help"

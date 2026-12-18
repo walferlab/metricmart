@@ -84,9 +84,16 @@ export async function GET() {
 
       for (const tx of cookieTxs ?? []) {
         const rawCookie = orderTokens.get(tx.order_id);
+        const isAuthOwner = Boolean(
+          tx.buyer_user_id && user?.id && tx.buyer_user_id === user.id
+        );
+        const isCookieOwner = verifyCheckoutTokenHash(
+          rawCookie,
+          tx.checkout_token_hash
+        );
         const ownerOk = tx.buyer_user_id
-          ? Boolean(user?.id && tx.buyer_user_id === user.id)
-          : verifyCheckoutTokenHash(rawCookie, tx.checkout_token_hash);
+          ? isAuthOwner || isCookieOwner
+          : isCookieOwner;
 
         if (ownerOk) {
           matchedTxMap.set(tx.order_id, tx as unknown as Record<string, unknown>);

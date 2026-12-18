@@ -7,6 +7,7 @@ import ProductCardSkeleton from "@/components/UI/ProductCardSkeleton";
 import Filters from "@/modules/features/Filters";
 import { useCategoryProductsInfinite } from "@/lib/products/hooks";
 import { CATEGORY_PAGE_SIZE } from "@/lib/products/queries";
+import { trackButtonClick, trackViewItemList } from "@/lib/analytics";
 import type { ProductSortOption } from "@/lib/products/types";
 
 function normalizeSortParam(raw: string | null): ProductSortOption {
@@ -79,6 +80,24 @@ function FeedContent() {
     [data]
   );
 
+  const listId = urlCategory ? `discover_${urlCategory}` : `discover_${urlSort}`;
+  const listName = urlCategory ? `Discover: ${urlCategory}` : `Discover (${urlSort})`;
+
+  useEffect(() => {
+    if (!products.length) return;
+    trackViewItemList({
+      listId,
+      listName,
+      items: products.slice(0, 24).map((product, index) => ({
+        item_id: product.id,
+        item_name: product.title,
+        item_category: product.category ?? undefined,
+        price: product.price,
+        index,
+      })),
+    });
+  }, [listId, listName, products]);
+
   const observerTarget = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -127,10 +146,20 @@ function FeedContent() {
           mode="listing"
           category={urlCategory}
           sortBy={urlSort}
-          onCategoryChange={(nextCat) => updateUrlParams({ category: nextCat })}
-          onSortChange={(nextSort) =>
-            updateUrlParams({ sort: normalizeSortParam(nextSort) })
-          }
+          onCategoryChange={(nextCat) => {
+            trackButtonClick({
+              label: `filter_category_${nextCat || "all"}`,
+              location: "discover_filters",
+            });
+            updateUrlParams({ category: nextCat });
+          }}
+          onSortChange={(nextSort) => {
+            trackButtonClick({
+              label: `sort_${nextSort}`,
+              location: "discover_filters",
+            });
+            updateUrlParams({ sort: normalizeSortParam(nextSort) });
+          }}
         />
       </div>
 
@@ -159,6 +188,9 @@ function FeedContent() {
                 discount={product.discount}
                 category={product.category}
                 image={product.thumbnail_url}
+                listId={listId}
+                listName={listName}
+                index={index}
                 priority={index < 5}
               />
             ))}
@@ -188,7 +220,13 @@ function FeedContent() {
             <div className="flex justify-center pt-2">
               <button
                 type="button"
-                onClick={() => fetchNextPage()}
+                onClick={() => {
+                  trackButtonClick({
+                    label: "load_more_discover",
+                    location: listId,
+                  });
+                  fetchNextPage();
+                }}
                 className="px-5 py-2 rounded-xl text-sm font-general font-medium bg-gray-100 hover:bg-gray-200 text-gray-800 transition-colors cursor-pointer"
               >
                 Load more products

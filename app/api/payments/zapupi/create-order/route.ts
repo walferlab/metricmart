@@ -13,9 +13,42 @@ import {
 } from "@/lib/payments/zapupi";
 
 function resolveAppOrigin(req: Request): string {
+  const fwdHost = req.headers.get("x-forwarded-host") || req.headers.get("host");
+  const fwdProto = (req.headers.get("x-forwarded-proto") || "https").split(",")[0].trim();
+  const reqOrigin = fwdHost ? `${fwdProto}://${fwdHost}` : new URL(req.url).origin;
+
   const configured = process.env.NEXT_PUBLIC_APP_URL?.trim().replace(/\/+$/, "");
-  if (configured) return configured;
-  return new URL(req.url).origin;
+  if (!configured) return reqOrigin;
+
+  try {
+    const cfgUrl = new URL(configured);
+    const reqUrl = new URL(reqOrigin);
+    // Avoid 308 redirect loops if env uses apex domain while live traffic is on www.<domain>
+    if (reqUrl.hostname === `www.${cfgUrl.hostname}`) {
+      return reqOrigin;
+    }
+  } catch {
+    // Fall through to configured origin
+  }
+  return configured;
+}
+
+function resolveWebhookUrl(appOrigin: string): string {
+  const configured = process.env.ZAPUPI_WEBHOOK_URL?.trim();
+  if (!configured) {
+    return `${appOrigin}/api/payments/zapupi/webhook`;
+  }
+  try {
+    const whUrl = new URL(configured);
+    const appUrl = new URL(appOrigin);
+    // Rewrite apex -> canonical www host if traffic is served on www so ZapUPI doesn't hit 308 redirects
+    if (appUrl.hostname === `www.${whUrl.hostname}`) {
+      return `${appOrigin}${whUrl.pathname}${whUrl.search}`;
+    }
+  } catch {
+    // Keep configured value
+  }
+  return configured;
 }
 
 export async function POST(req: Request) {
@@ -25,9 +58,14 @@ export async function POST(req: Request) {
       couponCode?: string;
       customerMobile?: string;
       idempotencyKey?: string;
+      gaClientId?: string;
     };
 
-    const { productId, couponCode, customerMobile, idempotencyKey } = body;
+    const { productId, couponCode, customerMobile, idempotencyKey, gaClientId } = body;
+    const safeGaClientId =
+      typeof gaClientId === "string" && /^\d+\.\d+$/.test(gaClientId.trim())
+        ? gaClientId.trim()
+        : null;
 
     if (!productId || typeof productId !== "string") {
       return NextResponse.json(
@@ -171,6 +209,17 @@ export async function POST(req: Request) {
             coupon: pricing.couponApplied,
           });
         }
+
+        // Release idempotency_key from terminal failed/expired attempt so a user retry succeeds
+        if (existing.status === "failed" || existing.status === "expired") {
+          await admin
+            .from("payment_transactions")
+            .update({
+              idempotency_key: null,
+              updated_at: new Date().toISOString(),
+            })
+            .eq("id", existing.id);
+        }
       }
     }
 
@@ -178,12 +227,9 @@ export async function POST(req: Request) {
     const { rawToken, tokenHash } = generateCheckoutToken();
 
     const appOrigin = resolveAppOrigin(req);
-    const redirectUrl = `${appOrigin}/a/${encodeURIComponent(
-      pricing.product.id
-    )}?zap_order=${encodeURIComponent(orderId)}`;
-    const webhookUrlOverride =
-      process.env.ZAPUPI_WEBHOOK_URL?.trim() ||
-      `${appOrigin}/api/payments/zapupi/webhook`;
+    // Keep redirectUrl free of query parameters so ZapUPI's `?order_id=XXX&utr=YYY` append parses cleanly
+    const redirectUrl = `${appOrigin}/a/${encodeURIComponent(pricing.product.id)}`;
+    const webhookUrlOverride = resolveWebhookUrl(appOrigin);
 
     // 2. Persist pending transaction BEFORE contacting ZapUPI
     const { error: insertError } = await admin
@@ -203,6 +249,7 @@ export async function POST(req: Request) {
         expected_amount: pricing.finalAmount,
         currency: "INR",
         status: "pending",
+        ga_client_id: safeGaClientId,
       });
 
     if (insertError) {
@@ -234,8 +281,20 @@ export async function POST(req: Request) {
         timeoutMs: 8000,
       });
     } catch (upstreamErr: unknown) {
-      const e = upstreamErr as Error & { isUncertainOutcome?: boolean };
+      const e = upstreamErr as Error & {
+        isUncertainOutcome?: boolean;
+        raw?: Record<string, unknown>;
+      };
       const msg = e.message || "ZapUPI order creation failed";
+      const createDiag = e.raw ?? { message: msg };
+
+      await admin
+        .from("payment_transactions")
+        .update({
+          raw_create_response: createDiag,
+          updated_at: new Date().toISOString(),
+        })
+        .eq("order_id", orderId);
 
       if (e.isUncertainOutcome) {
         // Timeout / 5xx: move to `processing` so reconciliation checks ZapUPI before retry
@@ -245,7 +304,7 @@ export async function POST(req: Request) {
           p_reason: `Uncertain create-order outcome: ${msg}`,
           p_provider_txn_id: null,
           p_provider_environment: null,
-          p_raw_response: null,
+          p_raw_response: e.raw ?? null,
         });
         return NextResponse.json(
           {
@@ -264,7 +323,7 @@ export async function POST(req: Request) {
         p_reason: msg,
         p_provider_txn_id: null,
         p_provider_environment: null,
-        p_raw_response: null,
+        p_raw_response: e.raw ?? null,
       });
 
       // Use 422 (not 502) and return a generic message without internal gateway details

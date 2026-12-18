@@ -4,6 +4,7 @@ import { Suspense, useState, useCallback } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import CheckoutModal from "@/components/Payments/CheckoutModal";
 import DownloadModal from "@/components/Download/DownloadModal";
+import { trackBeginCheckout, trackButtonClick } from "@/lib/analytics";
 
 export interface PropertyItem {
   label: string;
@@ -41,8 +42,9 @@ function ZapUpiCheckoutController({
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
-  const zapOrderFromUrl =
-    searchParams.get("zap_order") || searchParams.get("order_id");
+  const rawOrderParam =
+    searchParams.get("order_id") || searchParams.get("zap_order");
+  const zapOrderFromUrl = rawOrderParam ? rawOrderParam.split("?")[0].trim() : null;
 
   const [isCheckoutOpen, setIsCheckoutOpen] = useState(
     Boolean(zapOrderFromUrl)
@@ -82,7 +84,14 @@ function ZapUpiCheckoutController({
         <button
           id="open-download-modal-btn"
           type="button"
-          onClick={() => setIsDownloadOpen(true)}
+          onClick={() => {
+            trackButtonClick({
+              label: "open_download_modal",
+              location: "product_details",
+              itemId: productId,
+            });
+            setIsDownloadOpen(true);
+          }}
           className="
             w-full py-3 rounded-xl text-sm
             bg-blue-500 text-white font-general font-semibold
@@ -97,7 +106,24 @@ function ZapUpiCheckoutController({
         <button
           id="buy-now-btn"
           type="button"
-          onClick={() => setIsCheckoutOpen(true)}
+          onClick={() => {
+            const rawNum = parseFloat(String(price).replace(/[^0-9.]/g, "")) || 0;
+            const discNum = parseFloat(String(discount || "0").replace(/[^0-9.]/g, "")) || 0;
+            const finalVal =
+              discNum > 0
+                ? Math.max(0, Math.round((rawNum - (rawNum * discNum) / 100) * 100) / 100)
+                : rawNum;
+            trackBeginCheckout({
+              value: finalVal,
+              item: {
+                item_id: productId,
+                item_name: title ?? "Product",
+                price: finalVal,
+                quantity: 1,
+              },
+            });
+            setIsCheckoutOpen(true);
+          }}
           className="
             w-full py-3 rounded-xl text-sm font-semibold
             bg-neutral-900 text-white

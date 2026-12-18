@@ -1,6 +1,7 @@
 import { createHash, randomBytes, timingSafeEqual } from "crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { safeParseJsonResponse } from "./http";
+import { sendServerPurchaseToGa4 } from "@/lib/analyticsServer";
 
 if (typeof window !== "undefined") {
   throw new Error("ZapUPI payment service must only run on the server");
@@ -56,6 +57,8 @@ export interface ZapUpiOrderStatusResult {
   txnId: string | null;
   utr: string | null;
   environment: string | null;
+  isOrderNotFound?: boolean;
+  errorMessage?: string | null;
   raw: Record<string, unknown>;
 }
 
@@ -290,10 +293,14 @@ export async function createZapUpiOrder(params: {
   const { zapKey, apiBase, webhookUrl } = getZapUpiConfig();
   const effectiveWebhookUrl = params.webhookUrlOverride || webhookUrl;
 
+  const formattedAmount = Number.isInteger(params.amount)
+    ? String(params.amount)
+    : params.amount.toFixed(2);
+
   const payload: Record<string, unknown> = {
     zap_key: zapKey,
     order_id: params.orderId,
-    amount: params.amount.toFixed(2),
+    amount: formattedAmount,
     remark: params.remark,
     ...(params.customerMobile ? { customer_mobile: params.customerMobile } : {}),
     ...(effectiveWebhookUrl ? { webhook_url: effectiveWebhookUrl } : {}),
@@ -429,15 +436,27 @@ export async function fetchZapUpiOrderStatus(
     });
   }
 
-  const nested =
-    raw.data && typeof raw.data === "object"
-      ? (raw.data as Record<string, unknown>)
-      : raw;
+  const hasNestedData = Boolean(
+    raw.data && typeof raw.data === "object" && !Array.isArray(raw.data)
+  );
+  const nested = hasNestedData
+    ? (raw.data as Record<string, unknown>)
+    : raw;
 
+  // Never fall back to outer API envelope `raw.status` (`"success"`) when `raw.data` exists
   const rawStatus = String(
-    nested.status ?? raw.status ?? nested.txn_status ?? "pending"
+    hasNestedData
+      ? nested.status ?? nested.txn_status ?? nested.payment_status ?? "pending"
+      : raw.status ?? raw.txn_status ?? raw.payment_status ?? "pending"
   ).trim();
   const lowered = rawStatus.toLowerCase();
+  const errorMessage =
+    typeof raw.message === "string" && raw.message.trim()
+      ? raw.message.trim()
+      : null;
+  const isOrderNotFound =
+    lowered === "error" &&
+    Boolean(errorMessage && /not\s*found/i.test(errorMessage));
 
   let normalizedStatus: "paid" | "failed" | "pending" = "pending";
   if (lowered === "success" || lowered === "completed" || lowered === "paid") {
@@ -499,6 +518,8 @@ export async function fetchZapUpiOrderStatus(
     txnId,
     utr,
     environment,
+    isOrderNotFound,
+    errorMessage,
     raw,
   };
 }
@@ -515,7 +536,7 @@ export async function verifyAndReconcileZapUpiOrder(
   const { data: tx, error: txError } = await admin
     .from("payment_transactions")
     .select(
-      "id, order_id, transaction_type, status, sale_id, expected_amount, currency, provider_txn_id, expires_at, reconcile_attempts"
+      "id, order_id, transaction_type, product_id, coupon_code, ga_client_id, status, sale_id, expected_amount, currency, provider_txn_id, expires_at, reconcile_attempts"
     )
     .eq("order_id", orderId)
     .maybeSingle();
@@ -719,6 +740,24 @@ export async function verifyAndReconcileZapUpiOrder(
       };
     }
 
+    if (!resObj.already_fulfilled && tx.transaction_type === "product_purchase" && tx.product_id) {
+      const { data: productMeta } = await admin
+        .from("products")
+        .select("title, category")
+        .eq("id", tx.product_id)
+        .maybeSingle();
+
+      await sendServerPurchaseToGa4({
+        orderId,
+        gaClientId: tx.ga_client_id,
+        productId: tx.product_id,
+        productTitle: productMeta?.title ?? "Digital Product",
+        category: productMeta?.category ?? null,
+        value: Number(verifiedPaidAmount ?? tx.expected_amount ?? 0),
+        couponCode: tx.coupon_code ?? null,
+      });
+    }
+
     return {
       ok: true,
       status: "paid",
@@ -744,6 +783,26 @@ export async function verifyAndReconcileZapUpiOrder(
       alreadyFulfilled: false,
       code: "PAYMENT_FAILED",
       error: "Payment failed or was cancelled",
+    };
+  }
+
+  if (zapStatus.isOrderNotFound && currentStatus === "processing") {
+    await admin.rpc("mark_zapupi_transaction_state", {
+      p_order_id: orderId,
+      p_target_status: "failed",
+      p_reason: zapStatus.errorMessage || "Order was not registered by payment gateway",
+      p_provider_txn_id: null,
+      p_provider_environment: zapStatus.environment,
+      p_raw_response: zapStatus.raw,
+    });
+
+    return {
+      ok: false,
+      status: "failed",
+      saleId: null,
+      alreadyFulfilled: false,
+      code: "GATEWAY_ORDER_NOT_FOUND",
+      error: "Payment could not be completed. Please start a new order.",
     };
   }
 

@@ -18,6 +18,7 @@ import Language from "@/public/Category_Images/language.png";
 import Explore from "@/public/Category_Images/explore.png";
 import { useProductCategories } from "@/lib/products/hooks";
 import { groupLiveCategories } from "@/lib/products/categories";
+import { trackButtonClick } from "@/lib/analytics";
 import type { ProductCategorySummary } from "@/lib/products/types";
 
 const MAX_INITIAL_CHIPS = 12;
@@ -101,6 +102,13 @@ export default function CategoriesTags({
           <Link
             key={item.category}
             href={`/discover?category=${encodeURIComponent(item.category)}`}
+            onClick={() =>
+              trackButtonClick({
+                label: `category_chip_${item.category}`,
+                location: "home_categories",
+                destination: `/discover?category=${item.category}`,
+              })
+            }
             className="shrink-0 group"
           >
             <div className="flex flex-col items-center gap-1.5 w-20 sm:w-22">

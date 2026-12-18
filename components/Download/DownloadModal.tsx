@@ -11,6 +11,7 @@ import {
 import { HugeiconsIcon } from "@hugeicons/react";
 import { useState, useEffect, useCallback, useRef } from "react";
 import { safeParseJsonResponse } from "@/lib/payments/http";
+import { trackButtonClick } from "@/lib/analytics";
 
 interface DownloadModalProps {
   isOpen: boolean;
@@ -89,6 +90,11 @@ function DownloadModalInner({
   const handleDownload = useCallback(async () => {
     setDownloading(true);
     setDownloadError("");
+    trackButtonClick({
+      label: "download_product_zip",
+      location: "download_modal",
+      itemId: saleId,
+    });
 
     try {
       const res = await fetch(`/api/checkout/download?saleId=${saleId}`);

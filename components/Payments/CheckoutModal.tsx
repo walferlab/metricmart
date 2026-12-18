@@ -12,6 +12,12 @@ import {
 import { HugeiconsIcon } from "@hugeicons/react";
 import { useState, useEffect, useCallback, useRef } from "react";
 import { safeParseJsonResponse } from "@/lib/payments/http";
+import {
+  getGaClientIdFromCookie,
+  trackAddPaymentInfo,
+  trackButtonClick,
+  trackPurchaseOnce,
+} from "@/lib/analytics";
 
 export interface VerifiedPurchaseReceipt {
   orderId: string;
@@ -182,13 +188,26 @@ function CheckoutModalInner({
       }
 
       if (data.status === "paid" && data.saleId) {
+        const verifiedOrderId = data.orderId ?? orderId;
+        const paidVal = Number(data.amountPaid ?? 0);
         setReceipt({
-          orderId: data.orderId ?? orderId,
+          orderId: verifiedOrderId,
           saleId: data.saleId,
           productTitle: data.productTitle ?? productTitle,
           amountPaid: data.amountPaid,
           paidAt: data.paidAt,
           utr: data.utr,
+        });
+        trackPurchaseOnce({
+          transactionId: verifiedOrderId,
+          value: paidVal,
+          coupon: quote?.coupon?.code ?? null,
+          item: {
+            item_id: productId,
+            item_name: data.productTitle ?? productTitle,
+            price: paidVal,
+            quantity: 1,
+          },
         });
         setStep("paid");
         return "paid";
@@ -204,7 +223,7 @@ function CheckoutModalInner({
 
       return data.status === "processing" ? "processing" : "pending";
     },
-    [productTitle]
+    [productTitle, productId, quote]
   );
 
   useEffect(() => {
@@ -265,6 +284,11 @@ function CheckoutModalInner({
         setCouponError(parsed.data?.error ?? "Invalid coupon");
         return;
       }
+      trackButtonClick({
+        label: "apply_coupon",
+        location: "checkout_modal",
+        itemId: productId,
+      });
       setQuote(parsed.data as QuoteDetails);
       setIdempotencyKey(createClientIdempotencyKey());
     } catch {
@@ -289,11 +313,25 @@ function CheckoutModalInner({
     setErrorMsg("");
 
     try {
+      const checkoutValue = Number(quote?.amount ?? localDiscounted ?? numPrice) || 0;
+      trackAddPaymentInfo({
+        paymentType: "ZapUPI",
+        value: checkoutValue,
+        coupon: quote?.coupon?.code ?? null,
+        item: {
+          item_id: productId,
+          item_name: productTitle,
+          price: checkoutValue,
+          quantity: 1,
+        },
+      });
+
       if (activeOrder && activeOrder.paymentUrl) {
         window.location.assign(activeOrder.paymentUrl);
         return;
       }
 
+      const gaClientId = getGaClientIdFromCookie();
       const res = await fetch("/api/payments/zapupi/create-order", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -301,6 +339,7 @@ function CheckoutModalInner({
           productId,
           couponCode: quote?.coupon?.code ?? null,
           idempotencyKey,
+          ...(gaClientId ? { gaClientId } : {}),
         }),
       });
       const parsed = await safeParseJsonResponse<
@@ -329,6 +368,17 @@ function CheckoutModalInner({
           productTitle,
           amountPaid: data.amount,
         });
+        trackPurchaseOnce({
+          transactionId: data.orderId,
+          value: Number(data.amount ?? 0),
+          coupon: quote?.coupon?.code ?? null,
+          item: {
+            item_id: productId,
+            item_name: productTitle,
+            price: Number(data.amount ?? 0),
+            quantity: 1,
+          },
+        });
         setStep("paid");
         return;
       }
@@ -344,11 +394,12 @@ function CheckoutModalInner({
       setStep("awaiting_upi");
     } catch (err: unknown) {
       setErrorMsg(err instanceof Error ? err.message : "Payment failed");
+      setIdempotencyKey(createClientIdempotencyKey());
       setStep("error");
     } finally {
       isSubmittingRef.current = false;
     }
-  }, [isBusy, activeOrder, productId, quote, idempotencyKey, productTitle]);
+  }, [isBusy, activeOrder, productId, quote, idempotencyKey, productTitle, localDiscounted, numPrice]);
 
   const handleManualStatusRecheck = useCallback(async () => {
     if (!verifyingOrderId || isBusy) return;
@@ -370,12 +421,17 @@ function CheckoutModalInner({
   const handleCopyOrderId = useCallback(async (orderId: string) => {
     try {
       await navigator.clipboard.writeText(orderId);
+      trackButtonClick({
+        label: "copy_order_id",
+        location: "checkout_receipt",
+        itemId: productId,
+      });
       setCopiedOrderId(true);
       window.setTimeout(() => setCopiedOrderId(false), 2000);
     } catch {
       // Ignore clipboard failure
     }
-  }, []);
+  }, [productId]);
 
   const displayBase = quote?.basePrice ?? numPrice;
   const displayProductDiscount =

@@ -74,9 +74,14 @@ async function handleStatusCheck(orderId: string) {
   const cookieStore = await cookies();
   const orderCookie = cookieStore.get(`mm_zap_order_${orderId}`)?.value;
 
-  const authorized = tx.buyer_user_id
-    ? Boolean(user?.id && tx.buyer_user_id === user.id)
-    : verifyCheckoutTokenHash(orderCookie, tx.checkout_token_hash);
+  const isAuthOwner = Boolean(
+    tx.buyer_user_id && user?.id && tx.buyer_user_id === user.id
+  );
+  const isCookieOwner = verifyCheckoutTokenHash(
+    orderCookie,
+    tx.checkout_token_hash
+  );
+  const authorized = tx.buyer_user_id ? (isAuthOwner || isCookieOwner) : isCookieOwner;
 
   if (!authorized) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 403 });

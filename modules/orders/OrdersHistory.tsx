@@ -14,6 +14,7 @@ import { HugeiconsIcon } from "@hugeicons/react";
 import DownloadModal from "@/components/Download/DownloadModal";
 import { safeParseJsonResponse } from "@/lib/payments/http";
 import { getOptimizedImageUrl } from "@/lib/products/images";
+import { trackButtonClick } from "@/lib/analytics";
 import type { OrderHistoryItem } from "@/app/api/orders/route";
 
 const STATUS_STYLES: Record<string, string> = {
@@ -71,6 +72,10 @@ export default function OrdersHistory() {
   const handleCopy = useCallback(async (orderId: string) => {
     try {
       await navigator.clipboard.writeText(orderId);
+      trackButtonClick({
+        label: "copy_order_id",
+        location: "orders_history",
+      });
       setCopiedId(orderId);
       window.setTimeout(
         () => setCopiedId((prev) => (prev === orderId ? null : prev)),

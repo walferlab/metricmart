@@ -11,6 +11,7 @@ import {
   SparklesIcon,
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
+import { trackButtonClick } from "@/lib/analytics";
 
 type AudienceTab = "buyer" | "creator";
 
@@ -49,7 +50,13 @@ export default function MarketplaceBanner() {
             type="button"
             role="tab"
             aria-selected={isBuyer}
-            onClick={() => setAudience("buyer")}
+            onClick={() => {
+              setAudience("buyer");
+              trackButtonClick({
+                label: "banner_tab_buyer",
+                location: "home_hero",
+              });
+            }}
             className={`px-4 py-1.5 rounded-full text-xs font-general font-semibold transition-all cursor-pointer ${
               isBuyer
                 ? "bg-white text-neutral-900 shadow-xs"
@@ -62,7 +69,13 @@ export default function MarketplaceBanner() {
             type="button"
             role="tab"
             aria-selected={!isBuyer}
-            onClick={() => setAudience("creator")}
+            onClick={() => {
+              setAudience("creator");
+              trackButtonClick({
+                label: "banner_tab_creator",
+                location: "home_hero",
+              });
+            }}
             className={`px-4 py-1.5 rounded-full text-xs font-general font-semibold transition-all cursor-pointer ${
               !isBuyer
                 ? "bg-white text-neutral-900 shadow-xs"
@@ -309,6 +322,13 @@ export default function MarketplaceBanner() {
       <div className="flex flex-wrap items-center justify-center gap-3">
         <Link
           href={isBuyer ? "/discover" : "https://sellers.metricmart.in/"}
+          onClick={() =>
+            trackButtonClick({
+              label: isBuyer ? "hero_browse_products" : "hero_start_selling",
+              location: "home_hero",
+              destination: isBuyer ? "/discover" : "https://sellers.metricmart.in/",
+            })
+          }
           className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-full text-xs sm:text-sm font-general font-semibold bg-blue-600 text-white hover:bg-blue-700 shadow-sm shadow-blue-600/20 transition-colors"
         >
           <span>{isBuyer ? "Browse all products" : "Start selling"}</span>
@@ -316,6 +336,13 @@ export default function MarketplaceBanner() {
         </Link>
         <Link
           href={isBuyer ? "https://sellers.metricmart.in/" : "/discover"}
+          onClick={() =>
+            trackButtonClick({
+              label: isBuyer ? "hero_sell_files" : "hero_explore_catalog",
+              location: "home_hero",
+              destination: isBuyer ? "https://sellers.metricmart.in/" : "/discover",
+            })
+          }
           className="inline-flex items-center justify-center px-5 py-2.5 rounded-full text-xs sm:text-sm font-general font-semibold bg-neutral-100 text-neutral-800 hover:bg-neutral-200 transition-colors"
         >
           {isBuyer ? "Sell your files" : "Explore catalog"}

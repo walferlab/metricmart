@@ -10,6 +10,11 @@ import ProductCardSkeleton from "@/components/UI/ProductCardSkeleton";
 import Filters from "@/modules/features/Filters";
 import { useProductSearchInfinite } from "@/lib/products/hooks";
 import { SEARCH_PAGE_SIZE } from "@/lib/products/queries";
+import {
+  trackButtonClick,
+  trackSearch,
+  trackViewItemList,
+} from "@/lib/analytics";
 import type { SearchSortOption } from "@/lib/products/types";
 
 function normalizeSearchSort(raw: string | null): SearchSortOption {
@@ -84,6 +89,35 @@ function SearchFeedContent() {
     [data]
   );
 
+  const lastTrackedSearchRef = useRef<string>("");
+
+  useEffect(() => {
+    if (!urlQuery || isLoading || isFetching) return;
+    const key = `${urlQuery}|${urlCategory ?? ""}|${urlSort}|${products.length}`;
+    if (lastTrackedSearchRef.current === key) return;
+    lastTrackedSearchRef.current = key;
+
+    trackSearch({
+      searchTerm: urlQuery,
+      category: urlCategory,
+      resultsCount: products.length,
+    });
+
+    if (products.length > 0) {
+      trackViewItemList({
+        listId: "search_results",
+        listName: `Search: ${urlQuery}`,
+        items: products.slice(0, 24).map((product, index) => ({
+          item_id: product.id,
+          item_name: product.title,
+          item_category: product.category ?? undefined,
+          price: product.price,
+          index,
+        })),
+      });
+    }
+  }, [urlQuery, urlCategory, urlSort, isLoading, isFetching, products]);
+
   const observerTarget = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -135,10 +169,20 @@ function SearchFeedContent() {
           mode="search"
           category={urlCategory}
           sortBy={urlSort}
-          onCategoryChange={(nextCat) => updateUrlParams({ category: nextCat })}
-          onSortChange={(nextSort) =>
-            updateUrlParams({ sort: normalizeSearchSort(nextSort) })
-          }
+          onCategoryChange={(nextCat) => {
+            trackButtonClick({
+              label: `search_filter_category_${nextCat || "all"}`,
+              location: "search_filters",
+            });
+            updateUrlParams({ category: nextCat });
+          }}
+          onSortChange={(nextSort) => {
+            trackButtonClick({
+              label: `search_sort_${nextSort}`,
+              location: "search_filters",
+            });
+            updateUrlParams({ sort: normalizeSearchSort(nextSort) });
+          }}
         />
       </div>
 
@@ -180,6 +224,9 @@ function SearchFeedContent() {
                 discount={product.discount}
                 category={product.category}
                 image={product.thumbnail_url}
+                listId="search_results"
+                listName={urlQuery ? `Search: ${urlQuery}` : "Search"}
+                index={index}
                 priority={index < 5}
               />
             ))}
@@ -210,7 +257,13 @@ function SearchFeedContent() {
             <div className="flex justify-center pt-2">
               <button
                 type="button"
-                onClick={() => fetchNextPage()}
+                onClick={() => {
+                  trackButtonClick({
+                    label: "load_more_search",
+                    location: "search_results",
+                  });
+                  fetchNextPage();
+                }}
                 className="px-5 py-2 rounded-xl text-sm font-general font-medium bg-gray-100 hover:bg-gray-200 text-gray-800 transition-colors cursor-pointer"
               >
                 Load more results
