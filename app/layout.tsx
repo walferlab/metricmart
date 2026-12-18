@@ -2,6 +2,7 @@ import "./globals.css";
 import { Metadata } from "next";
 import Script from "next/script";
 import { GoogleAnalytics } from "@next/third-parties/google";
+import { Analytics } from "@vercel/analytics/next";
 import Navbar from "@/components/UI/Navbar";
 import localFont from "next/font/local";
 import Footer from "@/components/UI/Footer";
@@ -146,6 +147,7 @@ export default function RootLayout({
           </div>
           <GoogleAnalyticsSetup />
         </QueryProvider>
+        <Analytics />
       </body>
     </html>
   );
