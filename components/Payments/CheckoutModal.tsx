@@ -25,19 +25,21 @@ export interface VerifiedPurchaseReceipt {
   productTitle?: string | null;
   amountPaid?: number;
   paidAt?: string | null;
+  cfOrderId?: string | null;
+  cfPaymentId?: string | null;
   utr?: string | null;
 }
 
 interface CheckoutModalProps {
   isOpen: boolean;
   onClose: () => void;
-  /** Called when buyer clicks Download or closes after server-verified ZapUPI payment. */
+  /** Called when buyer clicks Download or closes after server-verified Cashfree payment. */
   onPaymentSuccess: (saleId: string, orderId?: string) => void;
   productId: string;
   productTitle: string;
   price: string | number;
   discount?: string | number | null;
-  /** Set when returning from ZapUPI hosted payment redirect (?zap_order=...). */
+  /** Set when returning from Cashfree hosted checkout redirect (?order_id=...). */
   initialOrderId?: string | null;
 }
 
@@ -50,20 +52,19 @@ interface QuoteDetails {
   coupon: { code: string; discountPercent: number; label: string } | null;
 }
 
-interface ZapUpiOrderResponse extends QuoteDetails {
+interface CashfreeOrderResponse extends QuoteDetails {
   orderId: string;
+  cfOrderId?: string | null;
+  paymentSessionId?: string | null;
+  cashfreeMode?: "sandbox" | "production";
   status?: string;
   saleId?: string;
-  paymentUrl: string | null;
-  payId: string | null;
-  upiButton: string | null;
-  paymentImageUrl: string | null;
 }
 
 type ModalStep =
   | "bill"
   | "creating"
-  | "awaiting_upi"
+  | "awaiting_gateway"
   | "verifying"
   | "paid"
   | "error";
@@ -110,11 +111,13 @@ function CheckoutModalInner({
   const [couponInput, setCouponInput] = useState("");
   const [couponError, setCouponError] = useState("");
   const [couponLoading, setCouponLoading] = useState(false);
+  const [customerMobile, setCustomerMobile] = useState("");
+  const [mobileError, setMobileError] = useState("");
   const [quote, setQuote] = useState<QuoteDetails | null>(null);
   const [idempotencyKey, setIdempotencyKey] = useState<string>(() =>
     createClientIdempotencyKey()
   );
-  const [activeOrder, setActiveOrder] = useState<ZapUpiOrderResponse | null>(
+  const [activeOrder, setActiveOrder] = useState<CashfreeOrderResponse | null>(
     null
   );
   const [verifyingOrderId, setVerifyingOrderId] = useState<string | null>(
@@ -164,7 +167,7 @@ function CheckoutModalInner({
     async (
       orderId: string
     ): Promise<"paid" | "failed" | "expired" | "pending" | "processing"> => {
-      const res = await fetch("/api/payments/zapupi/status", {
+      const res = await fetch("/api/payments/status", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ orderId }),
@@ -176,7 +179,10 @@ function CheckoutModalInner({
         productTitle?: string | null;
         amountPaid?: number;
         paidAt?: string | null;
+        cfOrderId?: string | null;
+        cfPaymentId?: string | null;
         utr?: string | null;
+        attemptFailed?: boolean;
         error?: string;
       }>(res);
       const data = parsed.data ?? {};
@@ -196,6 +202,8 @@ function CheckoutModalInner({
           productTitle: data.productTitle ?? productTitle,
           amountPaid: data.amountPaid,
           paidAt: data.paidAt,
+          cfOrderId: data.cfOrderId,
+          cfPaymentId: data.cfPaymentId,
           utr: data.utr,
         });
         trackPurchaseOnce({
@@ -221,6 +229,12 @@ function CheckoutModalInner({
         throw new Error(data.error ?? `Payment ${data.status}`);
       }
 
+      if (data.attemptFailed) {
+        throw new Error(
+          data.error ?? "Payment was cancelled or could not be completed."
+        );
+      }
+
       return data.status === "processing" ? "processing" : "pending";
     },
     [productTitle, productId, quote]
@@ -228,7 +242,7 @@ function CheckoutModalInner({
 
   useEffect(() => {
     if (!verifyingOrderId) return;
-    if (step !== "verifying" && step !== "awaiting_upi") return;
+    if (step !== "verifying" && step !== "awaiting_gateway") return;
 
     let cancelled = false;
     let attempts = 0;
@@ -241,7 +255,7 @@ function CheckoutModalInner({
         if (result === "pending" || result === "processing") {
           attempts += 1;
           if (attempts === 1 && step === "verifying") {
-            setStep("awaiting_upi");
+            setStep("awaiting_gateway");
           }
           if (attempts < maxAttempts) {
             timer = window.setTimeout(runCheck, 3000);
@@ -269,7 +283,7 @@ function CheckoutModalInner({
     setCouponError("");
     setCouponLoading(true);
     try {
-      const res = await fetch("/api/payments/zapupi/quote", {
+      const res = await fetch("/api/payments/quote", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -306,8 +320,38 @@ function CheckoutModalInner({
     setIdempotencyKey(createClientIdempotencyKey());
   }, [isBusy]);
 
+  const openCashfreeCheckout = useCallback(
+    async (
+      paymentSessionId: string,
+      mode: "sandbox" | "production" = "sandbox"
+    ) => {
+      const { load } = await import("@cashfreepayments/cashfree-js");
+      const cashfree = await load({ mode });
+      if (!cashfree) {
+        throw new Error("Unable to load Cashfree checkout. Please try again.");
+      }
+      const result = await cashfree.checkout({
+        paymentSessionId,
+        redirectTarget: "_self",
+      });
+      if (result?.error) {
+        throw new Error(
+          result.error.message || "Payment was cancelled or could not be started."
+        );
+      }
+    },
+    []
+  );
+
   const handlePayNow = useCallback(async () => {
     if (isSubmittingRef.current || isBusy) return;
+    const cleanPhone = customerMobile.replace(/\D/g, "").slice(-10);
+    if (!/^[6-9]\d{9}$/.test(cleanPhone)) {
+      setMobileError("Enter a valid 10-digit Indian mobile number.");
+      return;
+    }
+
+    setMobileError("");
     isSubmittingRef.current = true;
     setStep("creating");
     setErrorMsg("");
@@ -315,7 +359,7 @@ function CheckoutModalInner({
     try {
       const checkoutValue = Number(quote?.amount ?? localDiscounted ?? numPrice) || 0;
       trackAddPaymentInfo({
-        paymentType: "ZapUPI",
+        paymentType: "Cashfree",
         value: checkoutValue,
         coupon: quote?.coupon?.code ?? null,
         item: {
@@ -326,24 +370,29 @@ function CheckoutModalInner({
         },
       });
 
-      if (activeOrder && activeOrder.paymentUrl) {
-        window.location.assign(activeOrder.paymentUrl);
+      if (activeOrder?.paymentSessionId) {
+        await openCashfreeCheckout(
+          activeOrder.paymentSessionId,
+          activeOrder.cashfreeMode ?? "sandbox"
+        );
+        setStep("awaiting_gateway");
         return;
       }
 
       const gaClientId = getGaClientIdFromCookie();
-      const res = await fetch("/api/payments/zapupi/create-order", {
+      const res = await fetch("/api/payments/create-order", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           productId,
           couponCode: quote?.coupon?.code ?? null,
+          customerMobile: cleanPhone,
           idempotencyKey,
           ...(gaClientId ? { gaClientId } : {}),
         }),
       });
       const parsed = await safeParseJsonResponse<
-        ZapUpiOrderResponse & {
+        CashfreeOrderResponse & {
           error?: string;
           needsReconcile?: boolean;
         }
@@ -386,12 +435,16 @@ function CheckoutModalInner({
       setActiveOrder(data);
       setVerifyingOrderId(data.orderId);
 
-      if (data.paymentUrl) {
-        window.location.assign(data.paymentUrl);
+      if (data.paymentSessionId) {
+        await openCashfreeCheckout(
+          data.paymentSessionId,
+          data.cashfreeMode ?? "sandbox"
+        );
+        setStep("awaiting_gateway");
         return;
       }
 
-      setStep("awaiting_upi");
+      setStep("awaiting_gateway");
     } catch (err: unknown) {
       setErrorMsg(err instanceof Error ? err.message : "Payment failed");
       setIdempotencyKey(createClientIdempotencyKey());
@@ -399,7 +452,18 @@ function CheckoutModalInner({
     } finally {
       isSubmittingRef.current = false;
     }
-  }, [isBusy, activeOrder, productId, quote, idempotencyKey, productTitle, localDiscounted, numPrice]);
+  }, [
+    isBusy,
+    customerMobile,
+    activeOrder,
+    openCashfreeCheckout,
+    productId,
+    quote,
+    idempotencyKey,
+    productTitle,
+    localDiscounted,
+    numPrice,
+  ]);
 
   const handleManualStatusRecheck = useCallback(async () => {
     if (!verifyingOrderId || isBusy) return;
@@ -408,7 +472,7 @@ function CheckoutModalInner({
     try {
       const result = await verifyOrderStatus(verifyingOrderId);
       if (result === "pending" || result === "processing") {
-        setStep("awaiting_upi");
+        setStep("awaiting_gateway");
       }
     } catch (err: unknown) {
       setErrorMsg(
@@ -447,7 +511,7 @@ function CheckoutModalInner({
       id="checkout-modal-overlay"
       role="dialog"
       aria-modal="true"
-      aria-label="Secure ZapUPI Checkout"
+      aria-label="Secure Cashfree Checkout"
       className="fixed inset-0 z-50 flex items-end sm:items-center justify-center"
       style={{ background: "rgba(0,0,0,0.55)", backdropFilter: "blur(4px)" }}
       onClick={(e) => {
@@ -477,7 +541,7 @@ function CheckoutModalInner({
         <div className="flex items-center justify-between px-5 pt-5 pb-3 border-b border-neutral-100 gap-2">
           <div className="flex flex-col gap-0.5 min-w-0">
             <span className="text-xs font-medium font-general text-neutral-500">
-              {step === "paid" ? "Order Confirmed" : "Secure UPI Checkout"}
+              {step === "paid" ? "Order Confirmed" : "Secure Checkout"}
             </span>
             <h2 className="text-sm font-semibold text-neutral-900 leading-snug truncate">
               {productTitle}
@@ -604,6 +668,38 @@ function CheckoutModalInner({
                 </div>
               )}
 
+              <div className="flex flex-col gap-1.5">
+                <label
+                  htmlFor="co-mobile-input"
+                  className="text-xs font-medium font-general text-neutral-600"
+                >
+                  Mobile Number <span className="text-red-500">*</span>
+                </label>
+                <div className="relative flex items-center">
+                  <span className="absolute left-3 text-sm font-general font-medium text-neutral-500 pointer-events-none">
+                    +91
+                  </span>
+                  <input
+                    id="co-mobile-input"
+                    type="tel"
+                    inputMode="numeric"
+                    autoComplete="tel-national"
+                    maxLength={10}
+                    value={customerMobile}
+                    onChange={(e) => {
+                      const digits = e.target.value.replace(/\D/g, "").slice(0, 10);
+                      setCustomerMobile(digits);
+                      setMobileError("");
+                    }}
+                    placeholder="10-digit mobile number"
+                    className="pl-11 pr-3 py-2 w-full rounded-lg font-general font-medium text-black/85 text-sm border border-neutral-300 focus:outline-none focus:border-blue-600"
+                  />
+                </div>
+                {mobileError && (
+                  <p className="text-[11px] text-red-500">{mobileError}</p>
+                )}
+              </div>
+
               <button
                 id="co-pay-now-btn"
                 type="button"
@@ -619,12 +715,12 @@ function CheckoutModalInner({
                 "
               >
                 <LockIcon />
-                Pay {fmt(displayTotal)} via ZapUPI
+                Pay {fmt(displayTotal)} via Cashfree
               </button>
 
               <div className="flex items-center font-medium justify-center gap-1.5 text-xs text-neutral-500">
                 <HugeiconsIcon icon={RupeeShieldIcon} size={16} />
-                Secured by ZapUPI · Instant UPI verification
+                Secured by Cashfree Payments · Instant verification
               </div>
             </>
           )}
@@ -637,37 +733,28 @@ function CheckoutModalInner({
               />
               <p className="text-sm font-general font-medium text-neutral-600 text-center">
                 {step === "creating"
-                  ? "Creating secure ZapUPI order…"
-                  : "Verifying your UPI payment with ZapUPI…"}
+                  ? "Preparing secure Cashfree checkout…"
+                  : "Verifying your payment with Cashfree…"}
               </p>
             </div>
           )}
 
-          {step === "awaiting_upi" && (
+          {step === "awaiting_gateway" && (
             <div className="flex flex-col items-center gap-3 py-3 text-center">
               <span
                 className="co-spinner"
                 style={{ width: 28, height: 28, borderWidth: 3 }}
               />
               <p className="text-sm font-semibold text-neutral-900 font-general">
-                Waiting for UPI payment confirmation
+                Waiting for payment confirmation
               </p>
               <p className="text-xs text-neutral-500 font-general max-w-xs break-all">
                 Order <span className="font-mono">{verifyingOrderId}</span> is
-                pending. Complete the UPI payment and we will unlock your file
-                automatically once verified.
+                pending. Once your payment completes, we will unlock your file
+                automatically.
               </p>
 
               <div className="flex flex-wrap items-center justify-center gap-2 w-full pt-1">
-                {activeOrder?.upiButton && (
-                  <a
-                    href={activeOrder.upiButton}
-                    className="w-full py-2.5 rounded-xl text-sm font-semibold bg-blue-600 text-white hover:bg-blue-700 transition-colors text-center"
-                  >
-                    Open UPI App
-                  </a>
-                )}
-
                 <button
                   type="button"
                   onClick={handleManualStatusRecheck}
@@ -676,13 +763,28 @@ function CheckoutModalInner({
                   Check Payment Status
                 </button>
 
-                {activeOrder?.paymentUrl && (
-                  <a
-                    href={activeOrder.paymentUrl}
-                    className="px-4 py-2 rounded-xl text-xs font-medium text-blue-600 hover:underline"
+                {activeOrder?.paymentSessionId && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (activeOrder.paymentSessionId) {
+                        void openCashfreeCheckout(
+                          activeOrder.paymentSessionId,
+                          activeOrder.cashfreeMode ?? "sandbox"
+                        ).catch((err: unknown) => {
+                          setErrorMsg(
+                            err instanceof Error
+                              ? err.message
+                              : "Unable to reopen checkout"
+                          );
+                          setStep("error");
+                        });
+                      }
+                    }}
+                    className="px-4 py-2 rounded-xl text-xs font-medium text-blue-600 hover:underline cursor-pointer"
                   >
-                    Reopen ZapUPI
-                  </a>
+                    Reopen Cashfree Checkout
+                  </button>
                 )}
               </div>
             </div>
@@ -754,6 +856,17 @@ function CheckoutModalInner({
                         timeStyle: "short",
                       }).format(new Date(receipt.paidAt))}
                     </span>
+                  </div>
+                )}
+
+                {receipt.cfPaymentId && (
+                  <div className="flex items-center justify-between gap-2 px-3.5 py-2.5">
+                    <span className="text-neutral-500 font-medium">
+                      Cashfree Payment ID
+                    </span>
+                    <code className="font-mono text-neutral-800">
+                      {receipt.cfPaymentId}
+                    </code>
                   </div>
                 )}
 

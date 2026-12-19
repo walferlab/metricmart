@@ -176,7 +176,7 @@ export default function MarketplaceBanner() {
                       {isBuyer ? "Creator Kit Pro" : "Order #MM-4821"}
                     </p>
                     <p className="text-[10px] font-general font-medium text-neutral-400">
-                      {isBuyer ? "UPI · Verified" : "Paid via ZapUPI"}
+                      {isBuyer ? "UPI · Verified" : "Paid via Cashfree"}
                     </p>
                   </div>
                 </div>

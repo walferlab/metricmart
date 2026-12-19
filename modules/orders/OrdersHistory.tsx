@@ -90,7 +90,7 @@ export default function OrdersHistory() {
     async (orderId: string) => {
       setRefreshingOrderId(orderId);
       try {
-        await fetch("/api/payments/zapupi/status", {
+        await fetch("/api/payments/status", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ orderId }),

@@ -1,11 +1,11 @@
 import { timingSafeEqual } from "crypto";
 import { NextResponse } from "next/server";
 import { createAdminClient } from "@/utils/SupabaseAdmin";
-import { verifyAndReconcileZapUpiOrder } from "@/lib/payments/zapupi";
+import { verifyAndReconcileCashfreeOrder } from "@/lib/payments/cashfree";
 
 function isAuthorizedCron(req: Request): boolean {
   const secret =
-    process.env.ZAPUPI_RECONCILE_SECRET ||
+    process.env.PAYMENT_RECONCILE_SECRET ||
     process.env.CRON_SECRET ||
     process.env.SUPABASE_SECRET_KEY;
 
@@ -21,8 +21,8 @@ function isAuthorizedCron(req: Request): boolean {
 }
 
 /**
- * Durable reconciliation endpoint for retrying queued webhook events (`retry_pending`)
- * and reconciling stale `pending` / `processing` transactions.
+ * Durable reconciliation endpoint for retrying queued Cashfree webhook events
+ * (`retry_pending`) and reconciling stale Cashfree `pending` / `processing` orders.
  */
 export async function POST(req: Request) {
   if (!isAuthorizedCron(req)) {
@@ -32,10 +32,11 @@ export async function POST(req: Request) {
   const admin = createAdminClient();
   const nowIso = new Date().toISOString();
 
-  // 1. Reconcile queued webhook events
+  // 1. Reconcile queued Cashfree webhook events
   const { data: queuedEvents } = await admin
     .from("payment_webhook_events")
     .select("id, order_id, retry_count")
+    .eq("provider", "cashfree")
     .eq("processing_status", "retry_pending")
     .lte("next_retry_at", nowIso)
     .order("received_at", { ascending: true })
@@ -43,7 +44,7 @@ export async function POST(req: Request) {
 
   let reconciledWebhooks = 0;
   for (const evt of queuedEvents ?? []) {
-    const outcome = await verifyAndReconcileZapUpiOrder(admin, evt.order_id, {
+    const outcome = await verifyAndReconcileCashfreeOrder(admin, evt.order_id, {
       timeoutMs: 6000,
     });
     const nextCount = Number(evt.retry_count || 0) + 1;
@@ -73,11 +74,12 @@ export async function POST(req: Request) {
     }
   }
 
-  // 2. Reconcile stale `pending` / `processing` orders older than 2 minutes
+  // 2. Reconcile stale Cashfree `pending` / `processing` orders older than 2 minutes
   const staleCutoff = new Date(Date.now() - 120_000).toISOString();
   const { data: staleOrders } = await admin
     .from("payment_transactions")
     .select("order_id")
+    .eq("provider", "cashfree")
     .in("status", ["pending", "processing"])
     .lt("updated_at", staleCutoff)
     .order("created_at", { ascending: true })
@@ -85,7 +87,7 @@ export async function POST(req: Request) {
 
   let reconciledOrders = 0;
   for (const tx of staleOrders ?? []) {
-    await verifyAndReconcileZapUpiOrder(admin, tx.order_id, { timeoutMs: 6000 });
+    await verifyAndReconcileCashfreeOrder(admin, tx.order_id, { timeoutMs: 6000 });
     reconciledOrders += 1;
   }
 

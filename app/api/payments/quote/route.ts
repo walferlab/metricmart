@@ -1,10 +1,10 @@
 import { NextResponse } from "next/server";
 import { createAdminClient } from "@/utils/SupabaseAdmin";
-import { computeCheckoutPricing } from "@/lib/payments/zapupi";
+import { computeCheckoutPricing } from "@/lib/payments/cashfree";
 
 /**
  * Computes authoritative bill breakdown (and validates coupons) without creating
- * an upstream ZapUPI order until the user clicks Pay.
+ * an upstream Cashfree order until the buyer clicks Pay.
  */
 export async function POST(req: Request) {
   try {
@@ -13,7 +13,7 @@ export async function POST(req: Request) {
       couponCode?: string;
     };
 
-    if (!productId) {
+    if (!productId || typeof productId !== "string") {
       return NextResponse.json(
         { error: "Product ID is required" },
         { status: 400 }

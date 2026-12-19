@@ -22,7 +22,7 @@ export interface ProductDetailsProps {
   existingSaleId?: string | null;
 }
 
-function ZapUpiCheckoutController({
+function CheckoutController({
   productId,
   title,
   price,
@@ -287,7 +287,7 @@ const ProductDetails = ({
               <div className="w-full h-11 rounded-xl bg-neutral-200 animate-pulse" />
             }
           >
-            <ZapUpiCheckoutController
+            <CheckoutController
               productId={productId}
               title={title}
               price={price}

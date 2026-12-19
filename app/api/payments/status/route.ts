@@ -5,9 +5,9 @@ import { createAdminClient } from "@/utils/SupabaseAdmin";
 import { createClient as createServerClient } from "@/utils/SupabaseServer";
 import {
   ORDER_ID_RE,
-  verifyAndReconcileZapUpiOrder,
+  verifyAndReconcileCashfreeOrder,
   verifyCheckoutTokenHash,
-} from "@/lib/payments/zapupi";
+} from "@/lib/payments/cashfree";
 
 async function setPurchaseAccessCookie(saleId: string) {
   const cookieStore = await cookies();
@@ -24,7 +24,7 @@ async function loadVerifiedReceipt(admin: SupabaseClient, orderId: string) {
   const { data } = await admin
     .from("payment_transactions")
     .select(
-      "order_id, sale_id, product_id, expected_amount, verified_amount, currency, completed_at, provider_utr, products(title)"
+      "order_id, sale_id, product_id, cf_order_id, provider_txn_id, provider_utr, expected_amount, verified_amount, currency, completed_at, products(title)"
     )
     .eq("order_id", orderId)
     .maybeSingle();
@@ -44,20 +44,25 @@ async function loadVerifiedReceipt(admin: SupabaseClient, orderId: string) {
     amountPaid: Number(data.verified_amount ?? data.expected_amount ?? 0),
     currency: data.currency ?? "INR",
     paidAt: data.completed_at ?? new Date().toISOString(),
+    cfOrderId: data.cf_order_id ?? null,
+    cfPaymentId: data.provider_txn_id ?? null,
     utr: data.provider_utr ?? null,
   };
 }
 
 async function handleStatusCheck(orderId: string) {
   if (!orderId || !ORDER_ID_RE.test(orderId)) {
-    return NextResponse.json({ error: "Invalid order reference." }, { status: 400 });
+    return NextResponse.json(
+      { error: "Invalid order reference." },
+      { status: 400 }
+    );
   }
 
   const admin = createAdminClient();
   const { data: tx, error: txError } = await admin
     .from("payment_transactions")
     .select(
-      "id, order_id, buyer_user_id, checkout_token_hash, status, sale_id"
+      "id, order_id, provider, buyer_user_id, checkout_token_hash, status, sale_id"
     )
     .eq("order_id", orderId)
     .maybeSingle();
@@ -72,16 +77,19 @@ async function handleStatusCheck(orderId: string) {
   } = await serverSupabase.auth.getUser();
 
   const cookieStore = await cookies();
-  const orderCookie = cookieStore.get(`mm_zap_order_${orderId}`)?.value;
+  const cfCookie = cookieStore.get(`mm_cf_order_${orderId}`)?.value;
+  const legacyZapCookie = cookieStore.get(`mm_zap_order_${orderId}`)?.value;
 
   const isAuthOwner = Boolean(
     tx.buyer_user_id && user?.id && tx.buyer_user_id === user.id
   );
-  const isCookieOwner = verifyCheckoutTokenHash(
-    orderCookie,
-    tx.checkout_token_hash
-  );
-  const authorized = tx.buyer_user_id ? (isAuthOwner || isCookieOwner) : isCookieOwner;
+  const isCookieOwner =
+    verifyCheckoutTokenHash(cfCookie, tx.checkout_token_hash) ||
+    verifyCheckoutTokenHash(legacyZapCookie, tx.checkout_token_hash);
+
+  const authorized = tx.buyer_user_id
+    ? isAuthOwner || isCookieOwner
+    : isCookieOwner;
 
   if (!authorized) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 403 });
@@ -107,13 +115,18 @@ async function handleStatusCheck(orderId: string) {
     return NextResponse.json({
       orderId: tx.order_id,
       status: tx.status,
-      error: "Payment could not be completed. Please try again.",
+      error: `Payment ${tx.status}.`,
     });
   }
 
-  const outcome = await verifyAndReconcileZapUpiOrder(admin, tx.order_id, {
-    timeoutMs: 6000,
-  });
+  if (tx.provider !== "cashfree") {
+    return NextResponse.json({
+      orderId: tx.order_id,
+      status: tx.status,
+    });
+  }
+
+  const outcome = await verifyAndReconcileCashfreeOrder(admin, tx.order_id);
 
   if (outcome.status === "paid" && outcome.saleId) {
     await setPurchaseAccessCookie(outcome.saleId);
@@ -123,49 +136,34 @@ async function handleStatusCheck(orderId: string) {
         orderId: tx.order_id,
         status: "paid",
         saleId: outcome.saleId,
+        cfOrderId: outcome.cfOrderId ?? null,
+        cfPaymentId: outcome.cfPaymentId ?? null,
+        utr: outcome.utr ?? null,
       }
-    );
-  }
-
-  if (outcome.status === "failed" || outcome.status === "expired") {
-    const httpStatus = outcome.code === "AMOUNT_MISMATCH" ? 409 : 200;
-    return NextResponse.json(
-      {
-        orderId: tx.order_id,
-        status: outcome.status,
-        error: "Payment could not be completed. Please try again.",
-      },
-      { status: httpStatus }
     );
   }
 
   return NextResponse.json({
     orderId: tx.order_id,
     status: outcome.status,
+    ...(outcome.attemptFailed ? { attemptFailed: true } : {}),
+    ...(outcome.error && (outcome.status === "failed" || outcome.status === "expired" || outcome.attemptFailed)
+      ? { error: outcome.error }
+      : {}),
   });
 }
 
 export async function POST(req: Request) {
   try {
     const body = (await req.json()) as { orderId?: string };
-    return await handleStatusCheck(body.orderId ?? "");
+    return handleStatusCheck(body.orderId ?? "");
   } catch {
-    return NextResponse.json(
-      { error: "Unable to verify payment right now." },
-      { status: 500 }
-    );
+    return NextResponse.json({ error: "Invalid request." }, { status: 400 });
   }
 }
 
 export async function GET(req: Request) {
-  try {
-    const { searchParams } = new URL(req.url);
-    const orderId = searchParams.get("orderId") ?? "";
-    return await handleStatusCheck(orderId);
-  } catch {
-    return NextResponse.json(
-      { error: "Unable to verify payment right now." },
-      { status: 500 }
-    );
-  }
+  const { searchParams } = new URL(req.url);
+  const orderId = searchParams.get("orderId") ?? "";
+  return handleStatusCheck(orderId);
 }

@@ -4,9 +4,9 @@ import { createAdminClient } from "@/utils/SupabaseAdmin";
 import { createClient as createServerClient } from "@/utils/SupabaseServer";
 import {
   ORDER_ID_RE,
-  verifyAndReconcileZapUpiOrder,
+  verifyAndReconcileCashfreeOrder,
   verifyCheckoutTokenHash,
-} from "@/lib/payments/zapupi";
+} from "@/lib/payments/cashfree";
 
 export interface OrderHistoryItem {
   orderId: string;
@@ -35,9 +35,14 @@ export async function GET() {
     const saleCookieIds = new Set<string>();
 
     for (const c of allCookies) {
-      if (c.name.startsWith("mm_zap_order_")) {
-        const orderId = c.name.slice("mm_zap_order_".length);
+      if (c.name.startsWith("mm_cf_order_")) {
+        const orderId = c.name.slice("mm_cf_order_".length);
         if (ORDER_ID_RE.test(orderId) && c.value) {
+          orderTokens.set(orderId, c.value);
+        }
+      } else if (c.name.startsWith("mm_zap_order_")) {
+        const orderId = c.name.slice("mm_zap_order_".length);
+        if (ORDER_ID_RE.test(orderId) && c.value && !orderTokens.has(orderId)) {
           orderTokens.set(orderId, c.value);
         }
       } else if (c.name.startsWith("purchase_")) {
@@ -101,7 +106,8 @@ export async function GET() {
       }
     }
 
-    // Reconcile any pending/processing ZapUPI orders automatically (handles closed browser / delayed webhook)
+    // Reconcile pending/processing Cashfree orders automatically (handles closed browser / delayed webhook)
+    // Legacy ZapUPI and Razorpay records are preserved cleanly without calling inactive gateways.
     const items: OrderHistoryItem[] = [];
     const coveredSaleIds = new Set<string>();
 
@@ -109,8 +115,11 @@ export async function GET() {
       let status = String(rawTx.status);
       let saleId = (rawTx.sale_id as string | null) ?? null;
 
-      if (status === "pending" || status === "processing") {
-        const outcome = await verifyAndReconcileZapUpiOrder(
+      if (
+        rawTx.provider === "cashfree" &&
+        (status === "pending" || status === "processing")
+      ) {
+        const outcome = await verifyAndReconcileCashfreeOrder(
           admin,
           String(rawTx.order_id),
           { timeoutMs: 4000 }
@@ -153,7 +162,7 @@ export async function GET() {
         amountPaid: Number(rawTx.verified_amount ?? rawTx.expected_amount ?? 0),
         currency: String(rawTx.currency ?? "INR"),
         status,
-        provider: String(rawTx.provider ?? "zapupi"),
+        provider: String(rawTx.provider ?? "cashfree"),
         utr: (rawTx.provider_utr as string | null) ?? null,
         createdAt: String(rawTx.created_at),
         paidAt: (rawTx.completed_at as string | null) ?? null,

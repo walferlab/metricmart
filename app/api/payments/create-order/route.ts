@@ -1,20 +1,25 @@
+import { createHash } from "crypto";
 import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
 import { createAdminClient } from "@/utils/SupabaseAdmin";
 import { createClient as createServerClient } from "@/utils/SupabaseServer";
 import {
   IDEMPOTENCY_KEY_RE,
+  INDIAN_MOBILE_RE,
   computeCheckoutPricing,
-  createZapUpiOrder,
+  createCashfreeOrder,
   generateCheckoutToken,
   generateUniqueOrderId,
-  verifyAndReconcileZapUpiOrder,
+  getCashfreePublicMode,
+  verifyAndReconcileCashfreeOrder,
   verifyCheckoutTokenHash,
-} from "@/lib/payments/zapupi";
+} from "@/lib/payments/cashfree";
 
 function resolveAppOrigin(req: Request): string {
   const fwdHost = req.headers.get("x-forwarded-host") || req.headers.get("host");
-  const fwdProto = (req.headers.get("x-forwarded-proto") || "https").split(",")[0].trim();
+  const fwdProto = (req.headers.get("x-forwarded-proto") || "https")
+    .split(",")[0]
+    .trim();
   const reqOrigin = fwdHost ? `${fwdProto}://${fwdHost}` : new URL(req.url).origin;
 
   const configured = process.env.NEXT_PUBLIC_APP_URL?.trim().replace(/\/+$/, "");
@@ -23,30 +28,11 @@ function resolveAppOrigin(req: Request): string {
   try {
     const cfgUrl = new URL(configured);
     const reqUrl = new URL(reqOrigin);
-    // Avoid 308 redirect loops if env uses apex domain while live traffic is on www.<domain>
     if (reqUrl.hostname === `www.${cfgUrl.hostname}`) {
       return reqOrigin;
     }
   } catch {
-    // Fall through to configured origin
-  }
-  return configured;
-}
-
-function resolveWebhookUrl(appOrigin: string): string {
-  const configured = process.env.ZAPUPI_WEBHOOK_URL?.trim();
-  if (!configured) {
-    return `${appOrigin}/api/payments/zapupi/webhook`;
-  }
-  try {
-    const whUrl = new URL(configured);
-    const appUrl = new URL(appOrigin);
-    // Rewrite apex -> canonical www host if traffic is served on www so ZapUPI doesn't hit 308 redirects
-    if (appUrl.hostname === `www.${whUrl.hostname}`) {
-      return `${appOrigin}${whUrl.pathname}${whUrl.search}`;
-    }
-  } catch {
-    // Keep configured value
+    // Keep configured fallback
   }
   return configured;
 }
@@ -55,17 +41,14 @@ export async function POST(req: Request) {
   try {
     const body = (await req.json()) as {
       productId?: string;
-      couponCode?: string;
+      couponCode?: string | null;
       customerMobile?: string;
       idempotencyKey?: string;
       gaClientId?: string;
     };
 
-    const { productId, couponCode, customerMobile, idempotencyKey, gaClientId } = body;
-    const safeGaClientId =
-      typeof gaClientId === "string" && /^\d+\.\d+$/.test(gaClientId.trim())
-        ? gaClientId.trim()
-        : null;
+    const { productId, couponCode, customerMobile, idempotencyKey, gaClientId } =
+      body;
 
     if (!productId || typeof productId !== "string") {
       return NextResponse.json(
@@ -76,7 +59,8 @@ export async function POST(req: Request) {
 
     if (
       idempotencyKey !== undefined &&
-      (typeof idempotencyKey !== "string" || !IDEMPOTENCY_KEY_RE.test(idempotencyKey))
+      (typeof idempotencyKey !== "string" ||
+        !IDEMPOTENCY_KEY_RE.test(idempotencyKey))
     ) {
       return NextResponse.json(
         { error: "Please refresh and try again." },
@@ -84,14 +68,23 @@ export async function POST(req: Request) {
       );
     }
 
-    if (customerMobile && !/^[6-9]\d{9}$/.test(customerMobile.trim())) {
+    const cleanMobile =
+      typeof customerMobile === "string"
+        ? customerMobile.replace(/\D/g, "").slice(-10)
+        : "";
+    if (!INDIAN_MOBILE_RE.test(cleanMobile)) {
       return NextResponse.json(
-        { error: "Please enter a valid 10-digit mobile number." },
+        { error: "Please enter a valid 10-digit mobile number to continue." },
         { status: 400 }
       );
     }
 
-    // Authenticate buyer session if signed in (storefront also permits guest checkout)
+    const safeGaClientId =
+      typeof gaClientId === "string" && /^\d+\.\d+$/.test(gaClientId.trim())
+        ? gaClientId.trim()
+        : null;
+
+    // Authenticate buyer session if signed in (storefront permits guest checkout via HTTP-only cookies)
     const serverSupabase = await createServerClient();
     const {
       data: { user },
@@ -99,6 +92,7 @@ export async function POST(req: Request) {
 
     const admin = createAdminClient();
     const cookieStore = await cookies();
+    const cashfreeMode = getCashfreePublicMode();
 
     // Authoritative server-side pricing & product validation (never trust browser amounts)
     const pricing = await computeCheckoutPricing(admin, productId, couponCode);
@@ -108,7 +102,7 @@ export async function POST(req: Request) {
       const { data: existing } = await admin
         .from("payment_transactions")
         .select(
-          "id, order_id, product_id, buyer_user_id, checkout_token_hash, expected_amount, status, sale_id, payment_url, provider_pay_id, expires_at"
+          "id, order_id, cf_order_id, payment_session_id, product_id, buyer_user_id, checkout_token_hash, expected_amount, status, sale_id, expires_at, provider"
         )
         .eq("idempotency_key", idempotencyKey)
         .maybeSingle();
@@ -118,7 +112,7 @@ export async function POST(req: Request) {
           existing.buyer_user_id && user?.id && existing.buyer_user_id === user.id
         );
         const existingCookie = cookieStore.get(
-          `mm_zap_order_${existing.order_id}`
+          `mm_cf_order_${existing.order_id}`
         )?.value;
         const isCookieOwner = verifyCheckoutTokenHash(
           existingCookie,
@@ -140,11 +134,13 @@ export async function POST(req: Request) {
             maxAge: 3600,
             path: "/",
           });
+
           return NextResponse.json({
             orderId: existing.order_id,
             status: "paid",
             saleId: existing.sale_id,
-            amount: pricing.finalAmount,
+            cashfreeMode,
+            amount: Number(existing.expected_amount ?? pricing.finalAmount),
             currency: "INR",
             productTitle: pricing.product.title,
             basePrice: pricing.basePrice,
@@ -155,9 +151,8 @@ export async function POST(req: Request) {
           });
         }
 
-        if (existing.status === "processing") {
-          // Previous upstream call timed out with uncertain outcome: reconcile first
-          const reconciled = await verifyAndReconcileZapUpiOrder(
+        if (existing.status === "processing" && existing.provider === "cashfree") {
+          const reconciled = await verifyAndReconcileCashfreeOrder(
             admin,
             existing.order_id
           );
@@ -173,7 +168,8 @@ export async function POST(req: Request) {
               orderId: existing.order_id,
               status: "paid",
               saleId: reconciled.saleId,
-              amount: pricing.finalAmount,
+              cashfreeMode,
+              amount: Number(existing.expected_amount ?? pricing.finalAmount),
               currency: "INR",
               productTitle: pricing.product.title,
               basePrice: pricing.basePrice,
@@ -189,17 +185,17 @@ export async function POST(req: Request) {
 
         if (
           existing.status === "pending" &&
-          (existing.payment_url || existing.provider_pay_id) &&
+          existing.provider === "cashfree" &&
+          existing.payment_session_id &&
           new Date(existing.expires_at).getTime() > Date.now()
         ) {
           return NextResponse.json({
             orderId: existing.order_id,
+            cfOrderId: existing.cf_order_id,
+            paymentSessionId: existing.payment_session_id,
+            cashfreeMode,
             status: "pending",
-            paymentUrl: existing.payment_url,
-            payId: existing.provider_pay_id,
-            upiButton: null,
-            paymentImageUrl: null,
-            amount: pricing.finalAmount,
+            amount: Number(existing.expected_amount ?? pricing.finalAmount),
             currency: "INR",
             productTitle: pricing.product.title,
             basePrice: pricing.basePrice,
@@ -225,23 +221,28 @@ export async function POST(req: Request) {
 
     const orderId = generateUniqueOrderId();
     const { rawToken, tokenHash } = generateCheckoutToken();
+    const customerId =
+      user?.id ||
+      `guest_${createHash("sha256").update(rawToken).digest("hex").slice(0, 20)}`;
 
     const appOrigin = resolveAppOrigin(req);
-    // Keep redirectUrl free of query parameters so ZapUPI's `?order_id=XXX&utr=YYY` append parses cleanly
-    const redirectUrl = `${appOrigin}/a/${encodeURIComponent(pricing.product.id)}`;
-    const webhookUrlOverride = resolveWebhookUrl(appOrigin);
+    const returnUrl = `${appOrigin}/a/${encodeURIComponent(
+      pricing.product.id
+    )}?order_id={order_id}`;
+    const notifyUrl = `${appOrigin}/api/webhooks/cashfree`;
 
-    // 2. Persist pending transaction BEFORE contacting ZapUPI
+    // 2. Persist pending transaction BEFORE contacting Cashfree
     const { error: insertError } = await admin
       .from("payment_transactions")
       .insert({
         order_id: orderId,
         idempotency_key: idempotencyKey ?? null,
         transaction_type: "product_purchase",
-        provider: "zapupi",
+        provider: "cashfree",
         product_id: pricing.product.id,
         seller_id: pricing.product.seller_id,
         buyer_user_id: user?.id ?? null,
+        customer_phone: cleanMobile,
         checkout_token_hash: tokenHash,
         coupon_code: pricing.couponApplied?.code ?? null,
         base_amount: pricing.basePrice,
@@ -260,7 +261,7 @@ export async function POST(req: Request) {
     }
 
     // Bind checkout cookie immediately so even on timeout reconciliation works for this buyer
-    cookieStore.set(`mm_zap_order_${orderId}`, rawToken, {
+    cookieStore.set(`mm_cf_order_${orderId}`, rawToken, {
       httpOnly: true,
       sameSite: "lax",
       secure: process.env.NODE_ENV === "production",
@@ -268,16 +269,23 @@ export async function POST(req: Request) {
       path: "/",
     });
 
-    // 3. Call ZapUPI server-side API
-    let zapOrder;
+    // 3. Create Cashfree PG Order server-side
+    let cfOrder;
     try {
-      zapOrder = await createZapUpiOrder({
+      cfOrder = await createCashfreeOrder({
         orderId,
         amount: pricing.finalAmount,
-        remark: `Product ${pricing.product.id}`,
-        customerMobile: customerMobile?.trim() || undefined,
-        redirectUrl,
-        webhookUrlOverride,
+        customerId,
+        customerPhone: cleanMobile,
+        customerEmail: user?.email ?? null,
+        returnUrl,
+        notifyUrl,
+        orderNote: `Metricmart order ${orderId} - ${pricing.product.title}`,
+        orderTags: {
+          product_id: pricing.product.id,
+          transaction_type: "product_purchase",
+        },
+        idempotencyKey,
         timeoutMs: 8000,
       });
     } catch (upstreamErr: unknown) {
@@ -285,7 +293,7 @@ export async function POST(req: Request) {
         isUncertainOutcome?: boolean;
         raw?: Record<string, unknown>;
       };
-      const msg = e.message || "ZapUPI order creation failed";
+      const msg = e.message || "Cashfree order creation failed";
       const createDiag = e.raw ?? { message: msg };
 
       await admin
@@ -297,18 +305,19 @@ export async function POST(req: Request) {
         .eq("order_id", orderId);
 
       if (e.isUncertainOutcome) {
-        // Timeout / 5xx: move to `processing` so reconciliation checks ZapUPI before retry
-        await admin.rpc("mark_zapupi_transaction_state", {
+        await admin.rpc("mark_payment_transaction_state", {
           p_order_id: orderId,
           p_target_status: "processing",
           p_reason: `Uncertain create-order outcome: ${msg}`,
+          p_cf_order_id: null,
           p_provider_txn_id: null,
-          p_provider_environment: null,
-          p_raw_response: e.raw ?? null,
+          p_provider_environment: cashfreeMode,
+          p_raw_response: createDiag,
         });
         return NextResponse.json(
           {
-            error: "Payment confirmation is taking longer than expected. Checking status...",
+            error:
+              "Payment session is taking longer than expected. Checking status...",
             orderId,
             needsReconcile: true,
           },
@@ -316,17 +325,16 @@ export async function POST(req: Request) {
         );
       }
 
-      // Deterministic failure: mark failed immediately so it can never be fulfilled
-      await admin.rpc("mark_zapupi_transaction_state", {
+      await admin.rpc("mark_payment_transaction_state", {
         p_order_id: orderId,
         p_target_status: "failed",
         p_reason: msg,
+        p_cf_order_id: null,
         p_provider_txn_id: null,
-        p_provider_environment: null,
-        p_raw_response: e.raw ?? null,
+        p_provider_environment: cashfreeMode,
+        p_raw_response: createDiag,
       });
 
-      // Use 422 (not 502) and return a generic message without internal gateway details
       return NextResponse.json(
         { error: "Unable to start payment right now. Please try again shortly." },
         { status: 422 }
@@ -336,20 +344,20 @@ export async function POST(req: Request) {
     await admin
       .from("payment_transactions")
       .update({
-        payment_url: zapOrder.paymentUrl,
-        provider_pay_id: zapOrder.payId,
-        raw_create_response: zapOrder.raw,
+        cf_order_id: cfOrder.cfOrderId,
+        payment_session_id: cfOrder.paymentSessionId,
+        provider_environment: cashfreeMode,
+        raw_create_response: cfOrder.raw,
         updated_at: new Date().toISOString(),
       })
       .eq("order_id", orderId);
 
     return NextResponse.json({
       orderId,
+      cfOrderId: cfOrder.cfOrderId,
+      paymentSessionId: cfOrder.paymentSessionId,
+      cashfreeMode,
       status: "pending",
-      paymentUrl: zapOrder.paymentUrl,
-      payId: zapOrder.payId,
-      upiButton: zapOrder.upiButton,
-      paymentImageUrl: zapOrder.paymentImageUrl,
       amount: pricing.finalAmount,
       currency: "INR",
       productTitle: pricing.product.title,
