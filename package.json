@@ -16,6 +16,7 @@
     "@supabase/ssr": "^0.12.3",
     "@supabase/supabase-js": "^2.110.7",
     "@tanstack/react-query": "^5.108.8",
+    "@vercel/analytics": "^2.0.1",
     "cashfree-pg": "^6.0.6",
     "next": "16.2.10",
     "qrcode": "^1.5.4",
