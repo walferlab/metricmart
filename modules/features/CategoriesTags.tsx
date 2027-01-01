@@ -1,41 +1,81 @@
 "use client";
 
 import { useMemo, useState, useRef, useEffect } from "react";
-import Image, { type StaticImageData } from "next/image";
 import Link from "next/link";
-import { AiSearch02Icon, Cancel01Icon } from "@hugeicons/core-free-icons";
-import { HugeiconsIcon } from "@hugeicons/react";
-import Planner from "@/public/Category_Images/planner.png";
-import Template from "@/public/Category_Images/template.png";
-import Courses from "@/public/Category_Images/courses.png";
-import CodeSnippets from "@/public/Category_Images/codesnippets.png";
-import Guides from "@/public/Category_Images/guides.png";
-import Hacks from "@/public/Category_Images/hacks.png";
-import Notes from "@/public/Category_Images/notes.png";
-import Business from "@/public/Category_Images/business.png";
-import Comic from "@/public/Category_Images/comic.png";
-import Language from "@/public/Category_Images/language.png";
-import Explore from "@/public/Category_Images/explore.png";
+import {
+  AiSearch02Icon,
+  ArrowRight01Icon,
+  BookOpen01Icon,
+  Briefcase01Icon,
+  Calendar03Icon,
+  Cancel01Icon,
+  CodeIcon,
+  Folder01Icon,
+  GraduationScrollIcon,
+  Layers01Icon,
+  Note01Icon,
+  PaintBrush01Icon,
+} from "@hugeicons/core-free-icons";
+import { HugeiconsIcon, type IconSvgElement } from "@hugeicons/react";
 import { useProductCategories } from "@/lib/products/hooks";
 import { groupLiveCategories } from "@/lib/products/categories";
 import { trackButtonClick } from "@/lib/analytics";
 import type { ProductCategorySummary } from "@/lib/products/types";
 
-const MAX_INITIAL_CHIPS = 12;
+const MAX_INITIAL_CARDS = 8;
 
-function resolveCategoryIcon(categoryName: string): StaticImageData {
+function resolveCategoryIcon(categoryName: string): IconSvgElement {
   const lower = categoryName.toLowerCase();
-  if (lower.includes("note") || lower.includes("swipe") || lower.includes("cheat")) return Notes;
-  if (lower.includes("program") || lower.includes("code") || lower.includes("snippet")) return CodeSnippets;
-  if (lower.includes("course")) return Courses;
-  if (lower.includes("language")) return Language;
-  if (lower.includes("template") || lower.includes("design")) return Template;
-  if (lower.includes("comic")) return Comic;
-  if (lower.includes("planner")) return Planner;
-  if (lower.includes("hack")) return Hacks;
-  if (lower.includes("business")) return Business;
-  if (lower.includes("guide")) return Guides;
-  return Explore;
+  if (
+    lower.includes("code") ||
+    lower.includes("program") ||
+    lower.includes("snippet")
+  ) {
+    return CodeIcon;
+  }
+  if (
+    lower.includes("course") ||
+    lower.includes("learn") ||
+    lower.includes("online") ||
+    lower.includes("workshop")
+  ) {
+    return GraduationScrollIcon;
+  }
+  if (
+    lower.includes("note") ||
+    lower.includes("study") ||
+    lower.includes("cheat")
+  ) {
+    return Note01Icon;
+  }
+  if (lower.includes("guide") || lower.includes("book")) {
+    return BookOpen01Icon;
+  }
+  if (
+    lower.includes("planner") ||
+    lower.includes("calendar") ||
+    lower.includes("journal")
+  ) {
+    return Calendar03Icon;
+  }
+  if (lower.includes("business") || lower.includes("finance")) {
+    return Briefcase01Icon;
+  }
+  if (
+    lower.includes("design") ||
+    lower.includes("template") ||
+    lower.includes("art")
+  ) {
+    return PaintBrush01Icon;
+  }
+  if (
+    lower.includes("digital") ||
+    lower.includes("asset") ||
+    lower.includes("bundle")
+  ) {
+    return Layers01Icon;
+  }
+  return Folder01Icon;
 }
 
 export default function CategoriesTags({
@@ -48,8 +88,8 @@ export default function CategoriesTags({
   const [query, setQuery] = useState("");
   const pickerRef = useRef<HTMLDivElement>(null);
 
-  const visibleChips = useMemo(
-    () => categories.slice(0, MAX_INITIAL_CHIPS),
+  const visibleCards = useMemo(
+    () => categories.slice(0, MAX_INITIAL_CARDS),
     [categories]
   );
 
@@ -76,93 +116,87 @@ export default function CategoriesTags({
   }, [isSearchOpen]);
 
   return (
-    <div className="w-full flex flex-col gap-3 relative" ref={pickerRef}>
-      <div className="flex items-center justify-between gap-2">
-        <h2 className="text-base sm:text-lg font-general font-bold tracking-tight text-zinc-800">
-          Browse Categories
+    <section
+      aria-label="Categories"
+      className="w-full flex flex-col gap-5 relative"
+      ref={pickerRef}
+    >
+      <div className="flex items-center justify-between gap-3">
+        <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-ink-primary">
+          Browse by category
         </h2>
 
-        <div className="flex items-center gap-2 shrink-0">
-          {categories.length > 0 && (
-            <button
-              type="button"
-              onClick={() => setIsSearchOpen((prev) => !prev)}
-              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-general font-medium bg-gray-100 hover:bg-gray-200 text-gray-700 border border-gray-200 transition-colors cursor-pointer whitespace-nowrap"
-            >
-              <HugeiconsIcon icon={AiSearch02Icon} size={13} />
-              <span>All ({categories.length})</span>
-            </button>
-          )}
-        </div>
+        {categories.length > 0 && (
+          <button
+            type="button"
+            onClick={() => setIsSearchOpen((prev) => !prev)}
+            className="inline-flex items-center gap-1.5 h-9 px-4 rounded-full text-xs font-semibold bg-surface-secondary hover:bg-[#ECECF0] text-ink-primary transition-colors cursor-pointer whitespace-nowrap shrink-0"
+          >
+            <HugeiconsIcon icon={AiSearch02Icon} size={14} strokeWidth={1.6} />
+            <span>All ({categories.length})</span>
+          </button>
+        )}
       </div>
 
-      {/* Horizontally scrollable compact category chips */}
-      <div className="w-full flex flex-row items-start overflow-x-auto scrollbar-none gap-4 sm:gap-6 py-0.5">
-        {visibleChips.map((item) => (
-          <Link
-            key={item.category}
-            href={`/discover?category=${encodeURIComponent(item.category)}`}
-            onClick={() =>
-              trackButtonClick({
-                label: `category_chip_${item.category}`,
-                location: "home_categories",
-                destination: `/discover?category=${item.category}`,
-              })
-            }
-            className="shrink-0 group"
-          >
-            <div className="flex flex-col items-center gap-1.5 w-20 sm:w-22">
-              <div className="p-3 rounded-full border border-gray-300 w-16 sm:w-18 h-16 sm:h-18 bg-gray-100 group-hover:border-blue-400 group-hover:bg-blue-50/40 transition-colors flex items-center justify-center">
-                <Image
-                  src={resolveCategoryIcon(item.category)}
-                  alt={item.category}
-                  width={44}
-                  height={44}
-                  className="object-contain"
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4 w-full">
+        {visibleCards.map((item) => {
+          const icon = resolveCategoryIcon(item.category);
+
+          return (
+            <Link
+              key={item.category}
+              href={`/discover?category=${encodeURIComponent(item.category)}`}
+              onClick={() =>
+                trackButtonClick({
+                  label: `category_tile_${item.category}`,
+                  location: "home_categories",
+                  destination: `/discover?category=${item.category}`,
+                })
+              }
+              className="group bg-[#F5F5F7] hover:bg-[#ECECF0] rounded-2xl p-5 transition-colors flex flex-col justify-between gap-4 min-w-0"
+            >
+              <div className="flex items-start justify-between gap-3">
+                <HugeiconsIcon
+                  icon={icon}
+                  size={34}
+                  strokeWidth={1.6}
+                  className="w-8 h-8 text-[#424245] group-hover:text-[#1D1D1F] transition-colors shrink-0"
+                />
+                <HugeiconsIcon
+                  icon={ArrowRight01Icon}
+                  size={16}
+                  strokeWidth={1.6}
+                  className="text-ink-muted opacity-0 group-hover:opacity-100 transition-opacity shrink-0 mt-1"
                 />
               </div>
-              <p className="text-xs sm:text-sm font-medium text-gray-700 font-general text-center line-clamp-1 w-full">
-                {item.category}
-              </p>
-              <span className="text-[11px] text-gray-400 font-general -mt-1">
-                {item.product_count} {item.product_count === 1 ? "item" : "items"}
-              </span>
-            </div>
-          </Link>
-        ))}
 
-        <Link href="/discover" className="shrink-0 group">
-          <div className="flex flex-col items-center gap-1.5 w-20 sm:w-22">
-            <div className="p-3 rounded-full border border-gray-300 w-16 sm:w-18 h-16 sm:h-18 bg-gray-100 group-hover:border-blue-400 group-hover:bg-blue-50/40 transition-colors flex items-center justify-center">
-              <Image
-                src={Explore}
-                alt="Explore more"
-                width={44}
-                height={44}
-                className="object-contain"
-              />
-            </div>
-            <p className="text-xs sm:text-sm font-medium text-gray-700 font-general text-center whitespace-nowrap">
-              Explore all
-            </p>
-          </div>
-        </Link>
+              <div className="flex flex-col gap-1 min-w-0">
+                <p className="text-[15px] font-semibold tracking-[-0.015em] text-ink-primary leading-snug">
+                  {item.category}
+                </p>
+                <span className="text-xs font-medium text-ink-secondary tabular-nums">
+                  {item.product_count}{" "}
+                  {item.product_count === 1 ? "product" : "products"}
+                </span>
+              </div>
+            </Link>
+          );
+        })}
       </div>
 
-      {/* Searchable full category dropdown for large category lists */}
       {isSearchOpen && (
-        <div className="w-full sm:max-w-md bg-white border border-gray-200 rounded-2xl shadow-xl p-3 flex flex-col gap-2.5 z-30">
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-xs font-general font-semibold text-gray-700">
-              Search all categories
+        <div className="absolute right-0 top-12 w-full sm:w-80 bg-white border border-black/[0.08] rounded-3xl shadow-[0_18px_50px_rgba(0,0,0,0.12)] p-3.5 flex flex-col gap-3 z-40">
+          <div className="flex items-center justify-between gap-2 px-1">
+            <span className="text-xs font-semibold text-ink-primary">
+              All categories
             </span>
             <button
               type="button"
               onClick={() => setIsSearchOpen(false)}
-              aria-label="Close category search"
-              className="p-1 rounded-full hover:bg-gray-100 text-gray-500 cursor-pointer"
+              aria-label="Close category picker"
+              className="w-7 h-7 rounded-full hover:bg-surface-secondary inline-flex items-center justify-center text-ink-secondary cursor-pointer transition-colors"
             >
-              <HugeiconsIcon icon={Cancel01Icon} size={14} />
+              <HugeiconsIcon icon={Cancel01Icon} size={14} strokeWidth={1.6} />
             </button>
           </div>
 
@@ -170,27 +204,28 @@ export default function CategoriesTags({
             <HugeiconsIcon
               icon={AiSearch02Icon}
               size={14}
-              className="absolute left-3 text-gray-400 pointer-events-none"
+              strokeWidth={1.6}
+              className="absolute left-3.5 text-ink-muted pointer-events-none"
             />
             <input
               type="text"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="Type a category name..."
+              placeholder="Find a category"
               autoFocus
-              className="w-full pl-8 pr-3 py-2 text-xs font-general bg-gray-100 border border-gray-200 rounded-xl outline-none focus:border-blue-500 text-gray-900"
+              className="w-full h-9 pl-9 pr-3 text-xs font-medium bg-surface-secondary border border-black/10 focus:bg-white focus:border-[#0071E3] rounded-full outline-none ring-0 shadow-none text-ink-primary placeholder:text-ink-muted transition-colors"
             />
           </div>
 
           <div className="max-h-64 overflow-y-auto scrollbar-none flex flex-col gap-2">
             {groupedCategories.length === 0 ? (
-              <p className="text-xs font-general font-medium text-gray-400 py-4 text-center">
-                No categories match &ldquo;{query.trim()}&rdquo;
+              <p className="text-xs font-medium text-ink-muted py-4 text-center">
+                No matching categories
               </p>
             ) : (
               groupedCategories.map((group) => (
                 <div key={group.id} className="flex flex-col gap-0.5">
-                  <span className="px-3 py-1 text-[10px] font-general font-semibold uppercase tracking-wider text-gray-400">
+                  <span className="px-3 py-1 text-[11px] font-semibold text-ink-muted">
                     {group.label}
                   </span>
                   {group.categories.map((cat) => (
@@ -198,10 +233,10 @@ export default function CategoriesTags({
                       key={cat.category}
                       href={`/discover?category=${encodeURIComponent(cat.category)}`}
                       onClick={() => setIsSearchOpen(false)}
-                      className="flex items-center justify-between px-3 py-2 rounded-lg text-xs font-general font-medium text-gray-800 hover:bg-gray-100 transition-colors"
+                      className="flex items-center justify-between px-3 py-2 rounded-xl text-xs font-medium text-ink-primary hover:bg-surface-secondary transition-colors"
                     >
-                      <span className="truncate">{cat.category}</span>
-                      <span className="text-[11px] text-gray-500 shrink-0">
+                      <span>{cat.category}</span>
+                      <span className="text-[11px] font-medium text-ink-muted tabular-nums shrink-0">
                         {cat.product_count}
                       </span>
                     </Link>
@@ -212,6 +247,6 @@ export default function CategoriesTags({
           </div>
         </div>
       )}
-    </div>
+    </section>
   );
 }

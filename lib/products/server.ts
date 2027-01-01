@@ -6,6 +6,7 @@ import {
   fetchProductDetails,
   HOMEPAGE_SECTION_LIMIT,
 } from "./queries";
+import { enrichProductCards, enrichProductDetail } from "@/lib/storefronts/server";
 
 /**
  * Stateless public Supabase client for cacheable server reads (`next: { revalidate }`).
@@ -37,7 +38,13 @@ export function createPublicServerClient(revalidateSeconds = 300) {
 export const getCachedHomepageSections = cache(
   async (limit = HOMEPAGE_SECTION_LIMIT, maxCategories = 4) => {
     const client = createPublicServerClient(300);
-    return fetchHomepageSections(client, { limit, maxCategories });
+    const sections = await fetchHomepageSections(client, { limit, maxCategories });
+    return Promise.all(
+      sections.map(async (section) => ({
+        ...section,
+        products: await enrichProductCards(section.products),
+      }))
+    );
   }
 );
 
@@ -52,5 +59,6 @@ export const getCachedProductCategories = cache(async () => {
  */
 export const getCachedProductDetails = cache(async (id: string) => {
   const client = createPublicServerClient(60);
-  return fetchProductDetails(client, id);
+  const detail = await fetchProductDetails(client, id);
+  return detail ? enrichProductDetail(detail) : null;
 });

@@ -1,21 +1,237 @@
 @import "tailwindcss";
 
 @theme inline {
-  --font-general: var(--font-general);
-  --font-cabinet: var(--font-cabinet);
+  --color-ink-primary: #1d1d1f;
+  --color-ink-body: #424245;
+  --color-ink-secondary: #6e6e73;
+  --color-ink-muted: #86868b;
+  --color-surface: #ffffff;
+  --color-surface-secondary: #f5f5f7;
+  --color-surface-elevated: #fbfbfd;
+  --color-border-hairline: rgba(0, 0, 0, 0.08);
+  --color-apple-blue: #0071e3;
+  --color-apple-blue-hover: #0077ed;
+  --color-apple-green: #1d7a3a;
+  --color-apple-green-soft: #eaf6ed;
+  --color-apple-red: #b3261e;
+  --color-apple-red-soft: #fce8e6;
+  --color-apple-amber: #9a5b00;
+  --color-apple-amber-soft: #fef5e3;
+
+  --font-sans: var(--font-plus-jakarta), -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "Segoe UI", sans-serif;
+  --font-general: var(--font-plus-jakarta), -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "Segoe UI", sans-serif;
+  --font-cabinet: var(--font-plus-jakarta), -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "Segoe UI", sans-serif;
 }
 
-html,
-body {
-  background: #fdfdfd;
-  margin: 0;
-  padding: 0;
-  box-sizing: border-box;
-  overflow-x: clip;
-  font-weight: 500;
+:root {
+  --color-ink-primary: #1d1d1f;
+  --color-ink-body: #424245;
+  --color-ink-secondary: #6e6e73;
+  --color-ink-muted: #86868b;
+  --color-surface: #ffffff;
+  --color-surface-secondary: #f5f5f7;
+  --color-surface-elevated: #fbfbfd;
+  --color-border-hairline: rgba(0, 0, 0, 0.08);
+  --color-apple-blue: #0071e3;
+  --color-apple-blue-hover: #0077ed;
 }
 
-/* Visually hide scrollbars across Chrome, Edge, Firefox, and Safari while preserving scrolling */
+@layer base {
+  html,
+  body {
+    background-color: var(--color-surface);
+    color: var(--color-ink-primary);
+    font-family: var(--font-plus-jakarta), -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "Segoe UI", sans-serif;
+    font-weight: 500;
+    margin: 0;
+    padding: 0;
+    box-sizing: border-box;
+    overflow-x: clip;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+}
+
+/* Crisp blue border only on input focus; zero outer glow, ring, or shadow */
+:where(a, button, input, textarea, select, [tabindex]):focus,
+:where(a, button, input, textarea, select, [tabindex]):focus-visible {
+  outline: none;
+  box-shadow: none;
+}
+
+:where(input, textarea, select):focus {
+  border-color: #0071e3;
+}
+
+/* GPU-only motion keyframes (transform & opacity only) */
+@keyframes mm-fade-up {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 20px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes mm-wordmark-rise {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 32px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes mm-float {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0) rotate(-1.5deg);
+  }
+  50% {
+    transform: translate3d(0, -10px, 0) rotate(-0.6deg);
+  }
+}
+
+@keyframes mm-backdrop-drift {
+  0%,
+  100% {
+    transform: scale(1.04) translate3d(0, 0, 0);
+  }
+  50% {
+    transform: scale(1.08) translate3d(0, -8px, 0);
+  }
+}
+
+@keyframes mm-orbit-spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes mm-orbit-spin-reverse {
+  from {
+    transform: rotate(360deg);
+  }
+  to {
+    transform: rotate(0deg);
+  }
+}
+
+@keyframes mm-marquee {
+  from {
+    transform: translate3d(0, 0, 0);
+  }
+  to {
+    transform: translate3d(-50%, 0, 0);
+  }
+}
+
+@keyframes mm-swap-in {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 8px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes mm-spinner {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.mm-reveal {
+  animation: mm-fade-up 720ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.mm-reveal-delay-1 {
+  animation: mm-fade-up 720ms cubic-bezier(0.22, 1, 0.36, 1) 90ms both;
+}
+
+.mm-reveal-delay-2 {
+  animation: mm-fade-up 720ms cubic-bezier(0.22, 1, 0.36, 1) 180ms both;
+}
+
+.mm-reveal-delay-3 {
+  animation: mm-fade-up 760ms cubic-bezier(0.22, 1, 0.36, 1) 260ms both;
+}
+
+.mm-wordmark-rise {
+  animation: mm-wordmark-rise 850ms cubic-bezier(0.16, 1, 0.3, 1) 120ms both;
+}
+
+.mm-float {
+  animation: mm-float 6.5s ease-in-out infinite;
+  will-change: transform;
+}
+
+.mm-backdrop-drift {
+  animation: mm-backdrop-drift 18s ease-in-out infinite;
+  will-change: transform;
+}
+
+.mm-orbit-spin {
+  animation: mm-orbit-spin 42s linear infinite;
+  transform-origin: center;
+  will-change: transform;
+}
+
+.mm-orbit-spin-reverse {
+  animation: mm-orbit-spin-reverse 28s linear infinite;
+  transform-origin: center;
+  will-change: transform;
+}
+
+.mm-marquee-track {
+  animation: mm-marquee 30s linear infinite;
+  will-change: transform;
+}
+
+.mm-marquee-wrap:hover .mm-marquee-track {
+  animation-play-state: paused;
+}
+
+.mm-swap-in {
+  animation: mm-swap-in 380ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.mm-spinner {
+  animation: mm-spinner 780ms linear infinite;
+  will-change: transform;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+  .mm-float,
+  .mm-backdrop-drift,
+  .mm-orbit-spin,
+  .mm-orbit-spin-reverse,
+  .mm-marquee-track,
+  .mm-spinner {
+    animation: none !important;
+  }
+}
+
 *,
 *::before,
 *::after {

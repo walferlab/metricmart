@@ -42,13 +42,31 @@ export async function POST(req: Request) {
     const body = (await req.json()) as {
       productId?: string;
       couponCode?: string | null;
+      customAmount?: number | null;
       customerMobile?: string;
       idempotencyKey?: string;
       gaClientId?: string;
     };
 
-    const { productId, couponCode, customerMobile, idempotencyKey, gaClientId } =
-      body;
+    const {
+      productId,
+      couponCode,
+      customAmount,
+      customerMobile,
+      idempotencyKey,
+      gaClientId,
+    } = body;
+
+    if (
+      customAmount !== undefined &&
+      customAmount !== null &&
+      (typeof customAmount !== "number" || !Number.isFinite(customAmount))
+    ) {
+      return NextResponse.json(
+        { error: "Enter a valid amount to continue." },
+        { status: 400 }
+      );
+    }
 
     if (!productId || typeof productId !== "string") {
       return NextResponse.json(
@@ -94,8 +112,13 @@ export async function POST(req: Request) {
     const cookieStore = await cookies();
     const cashfreeMode = getCashfreePublicMode();
 
-    // Authoritative server-side pricing & product validation (never trust browser amounts)
-    const pricing = await computeCheckoutPricing(admin, productId, couponCode);
+    // Authoritative server-side pricing & product validation (never trust browser amounts for fixed items)
+    const pricing = await computeCheckoutPricing(
+      admin,
+      productId,
+      couponCode,
+      customAmount
+    );
 
     // 1. Idempotency reuse & uncertain-timeout reconciliation
     if (idempotencyKey) {
@@ -187,7 +210,8 @@ export async function POST(req: Request) {
           existing.status === "pending" &&
           existing.provider === "cashfree" &&
           existing.payment_session_id &&
-          new Date(existing.expires_at).getTime() > Date.now()
+          new Date(existing.expires_at).getTime() > Date.now() &&
+          Math.abs(Number(existing.expected_amount) - pricing.finalAmount) <= 0.01
         ) {
           return NextResponse.json({
             orderId: existing.order_id,
@@ -198,6 +222,7 @@ export async function POST(req: Request) {
             amount: Number(existing.expected_amount ?? pricing.finalAmount),
             currency: "INR",
             productTitle: pricing.product.title,
+            pricingType: pricing.pricingType,
             basePrice: pricing.basePrice,
             productDiscount:
               pricing.productDiscountPct > 0 ? pricing.productDiscountPct : null,
@@ -206,8 +231,13 @@ export async function POST(req: Request) {
           });
         }
 
-        // Release idempotency_key from terminal failed/expired attempt so a user retry succeeds
-        if (existing.status === "failed" || existing.status === "expired") {
+        // Release idempotency_key from terminal failed/expired attempt or changed PWYW amount
+        if (
+          existing.status === "failed" ||
+          existing.status === "expired" ||
+          (existing.status === "pending" &&
+            Math.abs(Number(existing.expected_amount) - pricing.finalAmount) > 0.01)
+        ) {
           await admin
             .from("payment_transactions")
             .update({

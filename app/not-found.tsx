@@ -4,16 +4,34 @@ import Link from "next/link";
 import { Metadata } from "next";
 
 export const metadata: Metadata = {
-    title: "Not found",
-    description: "Not found",
-}
+  title: "Page not found",
+  description: "The requested page could not be found.",
+};
 
-export default function NotFound () {
-    return(
-        <div className="flex flex-col justify-center items-center gap-4 p-4 sm:p-2">
-            <Image src={NotFoundImg} alt="Not found" width={400} height={400} style={{ height: "auto" }} />
-            <p className="text-md sm:text-lg text-black/90 font-medium font-general text-center">Shoo, human! Wrong page. Fix your link and get lost, I&apos;m busy making art</p>
-            <Link href="/" className="text-md text-blue-500/90 font-general font-medium underline underline-offset-2">Go back</Link>
-        </div>
-    )
+export default function NotFound() {
+  return (
+    <main className="flex flex-col justify-center items-center gap-5 px-4 py-16 text-center">
+      <Image
+        src={NotFoundImg}
+        alt="Page not found"
+        width={320}
+        height={320}
+        style={{ height: "auto" }}
+      />
+      <div className="flex flex-col gap-1.5 max-w-md">
+        <h1 className="text-2xl font-semibold tracking-[-0.03em] text-ink-primary">
+          Page not found
+        </h1>
+        <p className="text-sm text-ink-secondary">
+          The link may have moved or is no longer available.
+        </p>
+      </div>
+      <Link
+        href="/"
+        className="h-11 px-6 rounded-full bg-apple-blue hover:bg-apple-blue-hover text-white text-sm font-medium inline-flex items-center transition-colors"
+      >
+        Back to home
+      </Link>
+    </main>
+  );
 }

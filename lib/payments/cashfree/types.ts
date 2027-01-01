@@ -23,7 +23,12 @@ export interface ComputedCheckoutPricing {
     title: string;
     price: number;
     discount: number;
+    pricing_type: "fixed" | "pay_what_you_want" | "free";
+    suggested_price: number | null;
   };
+  pricingType: "fixed" | "pay_what_you_want" | "free";
+  minPrice: number;
+  suggestedPrice: number | null;
   basePrice: number;
   productDiscountPct: number;
   priceAfterProductDiscount: number;

@@ -10,6 +10,8 @@ import {
   AiSearch02Icon,
   MessageQuestionIcon,
   ReceiptDollarIcon,
+  ArrowUpRight01Icon,
+  Store01Icon,
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
@@ -37,17 +39,17 @@ function AutocompleteDropdown({
   if (trimmed.length < 2) return null;
 
   return (
-    <div className="absolute left-0 right-0 top-full mt-2 bg-white border border-gray-200 rounded-2xl shadow-xl overflow-hidden z-70 max-h-96 overflow-y-auto scrollbar-none">
+    <div className="absolute left-0 right-0 top-full mt-2 bg-white/95 backdrop-blur-xl border border-black/[0.08] rounded-3xl shadow-[0_12px_40px_rgba(0,0,0,0.08)] overflow-hidden z-70 max-h-96 overflow-y-auto scrollbar-none">
       {isFetching && suggestions.length === 0 ? (
-        <div className="px-4 py-3 text-xs font-general text-gray-500">
+        <div className="px-4 py-3.5 text-xs text-ink-secondary">
           Searching...
         </div>
       ) : suggestions.length === 0 ? (
-        <div className="px-4 py-3 text-xs font-general text-gray-500">
-          No instant matches for &ldquo;{trimmed}&rdquo;
+        <div className="px-4 py-3.5 text-xs text-ink-secondary">
+          No matches for &ldquo;{trimmed}&rdquo;
         </div>
       ) : (
-        <div className="flex flex-col divide-y divide-gray-100">
+        <div className="flex flex-col divide-y divide-black/[0.05]">
           {suggestions.map((item) => {
             const thumb = getOptimizedImageUrl(item.thumbnail_url, {
               width: 96,
@@ -55,6 +57,7 @@ function AutocompleteDropdown({
               quality: 70,
               resize: "cover",
             });
+            const isFree = Number(item.price) <= 0;
             return (
               <Link
                 key={item.id}
@@ -72,9 +75,9 @@ function AutocompleteDropdown({
                   });
                   onSelectItem();
                 }}
-                className="flex items-center gap-3 px-3.5 py-2.5 hover:bg-gray-50 transition-colors"
+                className="flex items-center gap-3 px-4 py-2.5 hover:bg-surface-secondary transition-colors"
               >
-                <div className="w-10 h-10 rounded-lg bg-gray-100 border border-gray-200 overflow-hidden shrink-0 flex items-center justify-center">
+                <div className="w-10 h-10 rounded-xl bg-surface-secondary overflow-hidden shrink-0 flex items-center justify-center">
                   {thumb ? (
                     <Image
                       src={thumb}
@@ -90,24 +93,29 @@ function AutocompleteDropdown({
                     <HugeiconsIcon
                       icon={AiSearch02Icon}
                       size={16}
-                      className="text-gray-400"
+                      strokeWidth={1.5}
+                      className="text-ink-muted"
                     />
                   )}
                 </div>
 
                 <div className="flex flex-col min-w-0 flex-1">
-                  <span className="text-sm font-general font-medium text-gray-900 truncate">
+                  <span className="text-sm font-medium text-ink-primary truncate">
                     {item.title}
                   </span>
                   {item.category && (
-                    <span className="text-[11px] font-general text-gray-500 truncate">
+                    <span className="text-xs text-ink-secondary truncate">
                       {item.category}
                     </span>
                   )}
                 </div>
 
-                <span className="text-xs font-general font-semibold text-gray-900 shrink-0">
-                  ₹{item.price}
+                <span
+                  className={`text-xs font-semibold tabular-nums shrink-0 ${
+                    isFree ? "text-apple-green" : "text-ink-primary"
+                  }`}
+                >
+                  {isFree ? "Free" : `₹${item.price}`}
                 </span>
               </Link>
             );
@@ -118,19 +126,15 @@ function AutocompleteDropdown({
       <button
         type="button"
         onClick={onViewAll}
-        className="w-full px-4 py-2.5 text-left text-xs font-general font-semibold text-blue-600 bg-gray-50 hover:bg-gray-100 border-t border-gray-100 transition-colors cursor-pointer"
+        className="w-full px-4 py-3 text-left text-xs font-medium text-apple-blue bg-surface-secondary/70 hover:bg-surface-secondary border-t border-black/[0.06] transition-colors cursor-pointer"
       >
-        Search all results for &ldquo;{trimmed}&rdquo;
+        See all results for &ldquo;{trimmed}&rdquo;
       </button>
     </div>
   );
 }
 
-function UrlQueryReader({
-  onSync,
-}: {
-  onSync: (q: string) => void;
-}) {
+function UrlQueryReader({ onSync }: { onSync: (q: string) => void }) {
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const urlQ = pathname === "/search" ? searchParams.get("q") || "" : "";
@@ -148,8 +152,18 @@ const Navbar = () => {
   const [isMobileSearchOpen, setIsMobileSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [isDropdownOpen, setIsDropdownOpen] = useState(false);
+  const [isScrolled, setIsScrolled] = useState(false);
   const desktopSearchRef = useRef<HTMLDivElement>(null);
   const router = useRouter();
+  const pathname = usePathname();
+  const isHomeTop = pathname === "/" && !isScrolled;
+
+  useEffect(() => {
+    const onScroll = () => setIsScrolled(window.scrollY > 18);
+    onScroll();
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => window.removeEventListener("scroll", onScroll);
+  }, []);
 
   useEffect(() => {
     const handleClickOutside = (event: MouseEvent) => {
@@ -184,17 +198,25 @@ const Navbar = () => {
         <UrlQueryReader onSync={setSearchQuery} />
       </Suspense>
 
-      {isMobileSearchOpen ? (
-        <div className="fixed top-0 left-0 w-full h-fit flex flex-col py-3 px-2.5 border-b border-black/80 bg-white z-60">
-          <div className="flex flex-row justify-between items-center gap-2 relative min-w-0">
+      <header
+        className={`sticky top-0 z-50 h-16 w-full transition-[background-color,border-color,backdrop-filter] duration-300 ${
+          isHomeTop
+            ? "bg-transparent border-b border-transparent"
+            : "bg-white/85 backdrop-blur-xl border-b border-black/[0.06]"
+        }`}
+      >
+        {isMobileSearchOpen ? (
+          <div className="max-w-7xl mx-auto h-full px-3 flex items-center gap-2 min-w-0">
             <form
               onSubmit={handleSearchSubmit}
-              className="flex-1 min-w-0 flex items-center bg-gray-200 rounded-full px-3 relative"
+              className="flex-1 min-w-0 flex items-center h-10 bg-surface-secondary border border-black/10 focus-within:bg-white focus-within:border-[#0071E3] outline-none ring-0 shadow-none rounded-full px-3.5 relative transition-colors"
             >
-              <div className="text-gray-500 shrink-0">
-                <HugeiconsIcon icon={AiSearch02Icon} size={20} />
-              </div>
-
+              <HugeiconsIcon
+                icon={Search01Icon}
+                size={17}
+                strokeWidth={1.7}
+                className="text-[#86868B] shrink-0"
+              />
               <input
                 type="text"
                 value={searchQuery}
@@ -202,11 +224,10 @@ const Navbar = () => {
                   setSearchQuery(e.target.value);
                   setIsDropdownOpen(true);
                 }}
-                placeholder="Search templates, courses..."
+                placeholder="Search templates, courses, guides"
                 autoFocus
-                className="w-full min-w-0 px-2.5 py-2 bg-transparent outline-none text-sm text-black font-general font-medium"
+                className="w-full min-w-0 px-2.5 bg-transparent border-0 outline-none ring-0 shadow-none text-sm text-ink-primary placeholder:text-ink-muted"
               />
-
               {isDropdownOpen && (
                 <AutocompleteDropdown
                   query={searchQuery}
@@ -225,122 +246,181 @@ const Navbar = () => {
                 setIsMobileSearchOpen(false);
                 setIsDropdownOpen(false);
               }}
-              className="p-1.5 text-black shrink-0 cursor-pointer"
+              className="w-9 h-9 inline-flex items-center justify-center rounded-full hover:bg-surface-secondary text-ink-primary shrink-0 cursor-pointer transition-colors"
               aria-label="Close search"
             >
-              <HugeiconsIcon icon={Cancel01Icon} size={22} />
+              <HugeiconsIcon icon={Cancel01Icon} size={20} strokeWidth={1.5} />
             </button>
           </div>
-        </div>
-      ) : (
-        <div className="fixed top-0 left-0 w-full h-fit flex flex-row justify-between sm:justify-around items-center px-3 py-2.5 border-b-2 border-gray-200 bg-white z-60 gap-2">
-          <Link href="/" className="flex items-center shrink-0 relative pr-2">
-            <Image
-              src={LogoMain}
-              alt="Metricmart Logo"
-              width={190}
-              height={48}
-              className="object-contain w-[136px] sm:w-[190px] h-auto"
-              priority
-            />
-            <span className="absolute -right-1 bottom-0.5 sm:bottom-1 text-blue-500 font-semibold font-cabinet text-xs sm:text-sm">
-              .in
-            </span>
-          </Link>
-
-          <div
-            ref={desktopSearchRef}
-            className="hidden md:flex flex-1 max-w-2xl mx-6 relative items-center min-w-0"
-          >
-            <form
-              onSubmit={handleSearchSubmit}
-              className="w-full relative flex items-center"
+        ) : (
+          <div className="max-w-7xl mx-auto h-full px-3.5 sm:px-6 flex items-center justify-between gap-2 sm:gap-5 min-w-0">
+            <Link
+              href="/"
+              className="flex items-center shrink-0 rounded-full py-1"
+              aria-label="Metricmart home"
             >
-              <div className="absolute left-3 text-gray-500 pointer-events-none">
-                <HugeiconsIcon icon={AiSearch02Icon} size={18} />
-              </div>
-              <input
-                type="text"
-                value={searchQuery}
-                onFocus={() => setIsDropdownOpen(true)}
-                onChange={(e) => {
-                  setSearchQuery(e.target.value);
-                  setIsDropdownOpen(true);
-                }}
-                placeholder="Search for templates, courses, or guides..."
-                className="w-full pl-10 pr-4 py-2 bg-gray-200 rounded-full outline-none text-black font-general font-medium"
+              <Image
+                src={LogoMain}
+                alt="Metricmart"
+                width={220}
+                height={46}
+                className="object-contain h-8 sm:h-9 w-auto"
+                priority
               />
-            </form>
+            </Link>
 
-            {isDropdownOpen && (
-              <AutocompleteDropdown
-                query={searchQuery}
-                onSelectItem={() => setIsDropdownOpen(false)}
-                onViewAll={() => navigateToSearch(searchQuery)}
-              />
-            )}
+            <div
+              ref={desktopSearchRef}
+              className="hidden md:flex flex-1 max-w-md lg:max-w-lg relative items-center min-w-0"
+            >
+              <form
+                onSubmit={handleSearchSubmit}
+                className="w-full relative flex items-center"
+              >
+                <HugeiconsIcon
+                  icon={Search01Icon}
+                  size={17}
+                  strokeWidth={1.7}
+                  className="absolute left-4 z-10 text-[#86868B] pointer-events-none"
+                />
+                <input
+                  type="text"
+                  value={searchQuery}
+                  onFocus={() => setIsDropdownOpen(true)}
+                  onChange={(e) => {
+                    setSearchQuery(e.target.value);
+                    setIsDropdownOpen(true);
+                  }}
+                  placeholder="Search templates, courses, or guides"
+                  className={`w-full h-10 pl-11 pr-4 border rounded-full outline-none ring-0 shadow-none focus:bg-white focus:border-[#0071E3] text-sm font-medium text-ink-primary placeholder:text-[#86868B] transition-colors ${
+                    isHomeTop
+                      ? "bg-[#F5F5F7] border-black/10"
+                      : "bg-surface-secondary border-black/10"
+                  }`}
+                />
+              </form>
+
+              {isDropdownOpen && (
+                <AutocompleteDropdown
+                  query={searchQuery}
+                  onSelectItem={() => setIsDropdownOpen(false)}
+                  onViewAll={() => navigateToSearch(searchQuery)}
+                />
+              )}
+            </div>
+
+            <nav
+              aria-label="Main navigation"
+              className="flex items-center gap-1 sm:gap-1.5 shrink-0"
+            >
+              <button
+                type="button"
+                className="md:hidden w-9 h-9 inline-flex items-center justify-center rounded-full hover:bg-surface-secondary text-ink-primary cursor-pointer shrink-0 transition-colors"
+                onClick={() => setIsMobileSearchOpen(true)}
+                aria-label="Open search"
+              >
+                <HugeiconsIcon icon={Search01Icon} size={19} strokeWidth={1.5} />
+              </button>
+
+              <Link
+                href="/discover"
+                onClick={() =>
+                  trackButtonClick({
+                    label: "nav_discover",
+                    location: "navbar",
+                    destination: "/discover",
+                  })
+                }
+                className="h-9 w-9 md:w-auto md:px-3 inline-flex items-center justify-center rounded-full text-sm font-medium text-[#424245] hover:text-[#1D1D1F] transition-colors shrink-0"
+                aria-label="Discover products"
+                title="Discover"
+              >
+                <HugeiconsIcon
+                  icon={DiscoverCircleIcon}
+                  size={18}
+                  strokeWidth={1.6}
+                  className="md:hidden"
+                />
+                <span className="hidden md:inline">Discover</span>
+              </Link>
+
+              <Link
+                href="/orders"
+                onClick={() =>
+                  trackButtonClick({
+                    label: "nav_orders",
+                    location: "navbar",
+                    destination: "/orders",
+                  })
+                }
+                className="h-9 w-9 md:w-auto md:px-3 inline-flex items-center justify-center rounded-full text-sm font-medium text-[#424245] hover:text-[#1D1D1F] transition-colors shrink-0"
+                aria-label="Orders"
+                title="Orders"
+              >
+                <HugeiconsIcon
+                  icon={ReceiptDollarIcon}
+                  size={18}
+                  strokeWidth={1.6}
+                  className="md:hidden"
+                />
+                <span className="hidden md:inline">Orders</span>
+              </Link>
+
+              <Link
+                href="/help"
+                onClick={() =>
+                  trackButtonClick({
+                    label: "nav_help",
+                    location: "navbar",
+                    destination: "/help",
+                  })
+                }
+                className="h-9 w-9 md:w-auto md:px-3 inline-flex items-center justify-center rounded-full text-sm font-medium text-[#424245] hover:text-[#1D1D1F] transition-colors shrink-0"
+                aria-label="Help"
+                title="Help"
+              >
+                <HugeiconsIcon
+                  icon={MessageQuestionIcon}
+                  size={18}
+                  strokeWidth={1.6}
+                  className="md:hidden"
+                />
+                <span className="hidden md:inline">Help</span>
+              </Link>
+
+              <a
+                href="https://sellers.metricmart.in/"
+                onClick={() =>
+                  trackButtonClick({
+                    label: "nav_start_selling",
+                    location: "navbar",
+                    destination: "https://sellers.metricmart.in/",
+                  })
+                }
+                aria-label="Start Selling on Metricmart"
+                title="Start Selling"
+                className="inline-flex items-center justify-center gap-1.5 h-9 w-9 sm:w-auto sm:px-4 rounded-full bg-ink-primary hover:bg-[#333336] text-white text-sm font-medium transition-colors shrink-0 ml-1"
+              >
+                <HugeiconsIcon
+                  icon={Store01Icon}
+                  size={16}
+                  strokeWidth={1.5}
+                  className="sm:hidden"
+                />
+                <span className="hidden sm:inline whitespace-nowrap">
+                  Start Selling
+                </span>
+                <HugeiconsIcon
+                  icon={ArrowUpRight01Icon}
+                  size={15}
+                  strokeWidth={1.6}
+                  className="hidden sm:inline"
+                />
+              </a>
+            </nav>
           </div>
-
-          <div className="flex flex-row gap-1.5 sm:gap-3 items-center text-black/80 shrink-0">
-            <button
-              type="button"
-              className="md:hidden p-1.5 rounded-lg hover:bg-gray-100 cursor-pointer shrink-0"
-              onClick={() => setIsMobileSearchOpen(true)}
-              aria-label="Open search"
-            >
-              <HugeiconsIcon icon={Search01Icon} size={22} />
-            </button>
-
-            <Link
-              href="/discover"
-              onClick={() =>
-                trackButtonClick({
-                  label: "nav_discover",
-                  location: "navbar",
-                  destination: "/discover",
-                })
-              }
-              className="p-1.5 rounded-lg hover:bg-gray-100 shrink-0"
-              aria-label="Discover products"
-              title="Discover"
-            >
-              <HugeiconsIcon icon={DiscoverCircleIcon} size={22} />
-            </Link>
-
-            <Link
-              href="/orders"
-              onClick={() =>
-                trackButtonClick({
-                  label: "nav_orders",
-                  location: "navbar",
-                  destination: "/orders",
-                })
-              }
-              className="p-1.5 rounded-lg hover:bg-gray-100 shrink-0"
-              aria-label="My Orders"
-              title="Orders"
-            >
-              <HugeiconsIcon icon={ReceiptDollarIcon} size={22} />
-            </Link>
-
-            <Link
-              href="/help"
-              onClick={() =>
-                trackButtonClick({
-                  label: "nav_help",
-                  location: "navbar",
-                  destination: "/help",
-                })
-              }
-              className="p-1.5 rounded-lg hover:bg-gray-100 shrink-0"
-              aria-label="Help and FAQ"
-              title="Help"
-            >
-              <HugeiconsIcon icon={MessageQuestionIcon} size={22} />
-            </Link>
-          </div>
-        </div>
-      )}
+        )}
+      </header>
     </>
   );
 };

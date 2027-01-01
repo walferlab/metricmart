@@ -8,6 +8,13 @@ import {
   verifyCheckoutTokenHash,
 } from "@/lib/payments/cashfree";
 
+export interface OrderReviewSummary {
+  id: string;
+  rating: number;
+  title: string | null;
+  comment: string;
+}
+
 export interface OrderHistoryItem {
   orderId: string;
   saleId: string | null;
@@ -17,14 +24,18 @@ export interface OrderHistoryItem {
   amountPaid: number;
   currency: string;
   status: string;
+  orderType: "paid" | "free";
   provider: string;
   utr: string | null;
   createdAt: string;
   paidAt: string | null;
   canDownload: boolean;
+  canReview: boolean;
+  review: OrderReviewSummary | null;
 }
 
 const SALE_ID_RE = /^[a-zA-Z0-9]{11}$/;
+const FREE_ORDER_ID_RE = /^MMF[A-Z0-9]{12,40}$/;
 
 export async function GET() {
   try {
@@ -32,6 +43,7 @@ export async function GET() {
     const allCookies = cookieStore.getAll();
 
     const orderTokens = new Map<string, string>();
+    const freeOrderTokens = new Map<string, string>();
     const saleCookieIds = new Set<string>();
 
     for (const c of allCookies) {
@@ -44,6 +56,11 @@ export async function GET() {
         const orderId = c.name.slice("mm_zap_order_".length);
         if (ORDER_ID_RE.test(orderId) && c.value && !orderTokens.has(orderId)) {
           orderTokens.set(orderId, c.value);
+        }
+      } else if (c.name.startsWith("mm_free_order_")) {
+        const orderId = c.name.slice("mm_free_order_".length);
+        if (FREE_ORDER_ID_RE.test(orderId) && c.value) {
+          freeOrderTokens.set(orderId, c.value);
         }
       } else if (c.name.startsWith("purchase_")) {
         const saleId = c.name.slice("purchase_".length);
@@ -61,7 +78,6 @@ export async function GET() {
     const admin = createAdminClient();
     const matchedTxMap = new Map<string, Record<string, unknown>>();
 
-    // 1. Orders belonging to authenticated buyer
     if (user?.id) {
       const { data: userTxs } = await admin
         .from("payment_transactions")
@@ -77,7 +93,6 @@ export async function GET() {
       }
     }
 
-    // 2. Guest/session orders authenticated via HTTP-only mm_zap_order_<orderId> cookies
     if (orderTokens.size > 0) {
       const { data: cookieTxs } = await admin
         .from("payment_transactions")
@@ -106,8 +121,6 @@ export async function GET() {
       }
     }
 
-    // Reconcile pending/processing Cashfree orders automatically (handles closed browser / delayed webhook)
-    // Legacy ZapUPI and Razorpay records are preserved cleanly without calling inactive gateways.
     const items: OrderHistoryItem[] = [];
     const coveredSaleIds = new Set<string>();
 
@@ -132,7 +145,6 @@ export async function GET() {
 
       if (status === "paid" && saleId) {
         coveredSaleIds.add(saleId);
-        // Ensure purchase cookie is refreshed for verified buyer
         if (!saleCookieIds.has(saleId)) {
           cookieStore.set(`purchase_${saleId}`, saleId, {
             httpOnly: true,
@@ -153,24 +165,29 @@ export async function GET() {
         thumbnail_url?: string | null;
       } | null;
 
+      const productId = (rawTx.product_id as string | null) ?? product?.id ?? null;
+
       items.push({
         orderId: String(rawTx.order_id),
         saleId,
-        productId: (rawTx.product_id as string | null) ?? product?.id ?? null,
+        productId,
         productTitle: product?.title ?? "Digital Product",
         thumbnailUrl: product?.thumbnail_url ?? null,
         amountPaid: Number(rawTx.verified_amount ?? rawTx.expected_amount ?? 0),
         currency: String(rawTx.currency ?? "INR"),
         status,
+        orderType: "paid",
         provider: String(rawTx.provider ?? "cashfree"),
         utr: (rawTx.provider_utr as string | null) ?? null,
         createdAt: String(rawTx.created_at),
         paidAt: (rawTx.completed_at as string | null) ?? null,
         canDownload: status === "paid" && Boolean(saleId),
+        canReview: status === "paid" && Boolean(productId),
+        review: null,
       });
     }
 
-    // 3. Also include historical Razorpay (or cookie-only) purchases from `sales`
+    // Legacy Razorpay/cookie-only purchases from `sales`
     const missingSaleIds = Array.from(saleCookieIds).filter(
       (sid) => !coveredSaleIds.has(sid)
     );
@@ -192,22 +209,106 @@ export async function GET() {
           title?: string;
           thumbnail_url?: string | null;
         } | null;
+        const resolvedOrderId = s.provider_order_id ?? s.razorpay_payment_id ?? s.id;
+        const productId = s.product_id ?? product?.id ?? null;
 
         items.push({
-          orderId: s.provider_order_id ?? s.razorpay_payment_id ?? s.id,
+          orderId: resolvedOrderId,
           saleId: s.id,
-          productId: s.product_id ?? product?.id ?? null,
+          productId,
           productTitle: product?.title ?? "Digital Product",
           thumbnailUrl: product?.thumbnail_url ?? null,
           amountPaid: Number(s.amount_paid ?? 0),
           currency: "INR",
           status: s.status === "completed" ? "paid" : String(s.status ?? "paid"),
+          orderType: "paid",
           provider: s.payment_provider ?? "razorpay",
           utr: s.provider_utr ?? null,
           createdAt: String(s.created_at),
           paidAt: String(s.created_at),
           canDownload: s.status === "completed",
+          canReview: s.status === "completed" && Boolean(productId),
+          review: null,
         });
+      }
+    }
+
+    // Completed free product claims from `free_orders` (non-fatal if migration pending)
+    if (freeOrderTokens.size > 0) {
+      const { data: freeRows, error: freeErr } = await admin
+        .from("free_orders")
+        .select(
+          "id, product_id, claim_token_hash, created_at, products(id, title, thumbnail_url:image_urls->>0)"
+        )
+        .in("id", Array.from(freeOrderTokens.keys()))
+        .order("created_at", { ascending: false });
+
+      if (!freeErr && freeRows) {
+        for (const f of freeRows) {
+          const rawCookie = freeOrderTokens.get(String(f.id));
+          if (!verifyCheckoutTokenHash(rawCookie, f.claim_token_hash)) continue;
+
+          const productObj = Array.isArray(f.products)
+            ? f.products[0]
+            : f.products;
+          const product = (productObj ?? null) as {
+            id?: string;
+            title?: string;
+            thumbnail_url?: string | null;
+          } | null;
+          const productId = (f.product_id as string | null) ?? product?.id ?? null;
+
+          items.push({
+            orderId: String(f.id),
+            saleId: null,
+            productId,
+            productTitle: product?.title ?? "Digital Product",
+            thumbnailUrl: product?.thumbnail_url ?? null,
+            amountPaid: 0,
+            currency: "INR",
+            status: "completed",
+            orderType: "free",
+            provider: "free",
+            utr: null,
+            createdAt: String(f.created_at),
+            paidAt: String(f.created_at),
+            canDownload: Boolean(productId),
+            canReview: Boolean(productId),
+            review: null,
+          });
+        }
+      }
+    }
+
+    // Attach verified owner's existing review to each order (non-fatal if migration pending)
+    const reviewOrderIds = items
+      .filter((i) => i.canReview)
+      .map((i) => i.orderId);
+
+    if (reviewOrderIds.length > 0) {
+      const { data: myReviews, error: revErr } = await admin
+        .from("product_reviews")
+        .select("id, order_id, product_id, rating, title, comment")
+        .in("order_id", reviewOrderIds);
+
+      if (!revErr && myReviews) {
+        const revMap = new Map<string, OrderReviewSummary>();
+        for (const r of myReviews) {
+          revMap.set(`${r.order_id}:${r.product_id}`, {
+            id: String(r.id),
+            rating: Number(r.rating),
+            title:
+              typeof r.title === "string" && r.title.trim()
+                ? r.title.trim()
+                : null,
+            comment: String(r.comment),
+          });
+        }
+        for (const item of items) {
+          if (item.productId) {
+            item.review = revMap.get(`${item.orderId}:${item.productId}`) ?? null;
+          }
+        }
       }
     }
 

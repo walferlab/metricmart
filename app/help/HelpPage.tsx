@@ -1,140 +1,286 @@
 "use client";
-import { useState } from "react";
-import { ArrowDown01Icon, InstagramIcon, MailLove01Icon, MessengerIcon, TelegramIcon } from "@hugeicons/core-free-icons";
+
+import { useMemo, useState } from "react";
+import Link from "next/link";
+import {
+  AiSearch02Icon,
+  ArrowUpRight01Icon,
+  DiscoverCircleIcon,
+  InstagramIcon,
+  MailLove01Icon,
+  MessengerIcon,
+  MinusSignIcon,
+  PlusSignIcon,
+  ReceiptDollarIcon,
+  TelegramIcon,
+} from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 
 const faqs = [
   {
-    question: "How do I purchase a digital product?",
-    answer: "Simply browse our marketplace, select the product you want, and read through the instructions on the product page. Once you're ready, proceed to checkout to complete your purchase.",
+    question: "How do I buy a digital product?",
+    answer:
+      "Open any listing, preview the details, and click Buy Now to pay securely with UPI, cards, or net banking.",
   },
   {
-    question: "How do I get my files after paying?",
-    answer: "Immediately after a successful payment, you will receive an active download link on your screen. This link is valid for exactly one hour. Please make sure to download and save your files to your device right away.",
+    question: "How do free products work?",
+    answer:
+      "Click Get for Free on any free product page. It creates a free order in your Orders library, opens your download screen immediately, and lets you leave a verified review.",
   },
   {
-    question: "Why shouldn't I clear my browser cookies during checkout?",
-    answer: "Your temporary download access is tied to your browser session. Deleting your cookies before the download is complete will instantly erase your session data, and you will lose access to the download link. Please wait until your files are safely saved on your device before clearing your browser history or cookies.",
+    question: "Where can I find my downloads and receipts?",
+    answer:
+      "Visit the Orders page anytime to download paid or free items and manage your verified reviews.",
   },
   {
-    question: "What payment methods do you accept?",
-    answer: "We use UPI Payment gateways for secure checkout. You can pay using credit or debit cards, UPI, Pay Later options, net banking, and various digital wallets.",
+    question: "Who can leave a product review?",
+    answer:
+      "Only verified buyers who purchased a paid listing or claimed a free listing can rate and review it. Reviews are posted anonymously as Verified Buyer.",
   },
   {
-    question: "I couldn't download the file or I accidentally lost my PDF. What do I do?",
-    answer: "Don't worry, we can help! If your 1-hour window expired, your download failed, or you accidentally lost the file, please contact us through our Help page. Note: You must provide your exact payment details (such as the transaction ID or receipt) when you contact us so we can quickly verify your purchase and restore your access.",
+    question: "I cleared my browser cookies. How do I recover an order?",
+    answer:
+      "Open the Orders page and click Find Order, then enter your Order ID and the phone number you used at checkout.",
   },
   {
-    question: "Can I sell my own digital products on metricmart.in?",
-    answer: "Yes! metricmart.in is a digital marketplace. Creators and sellers can list their own digital assets with us—including templates, courses, guides, eBooks, and more.",
-  }
+    question: "How do I start selling my own digital products?",
+    answer:
+      "Click Start Selling in the header to open the creator studio, upload your files, and share your store link.",
+  },
+];
+
+const SUPPORT_CHANNELS = [
+  {
+    label: "Email Support",
+    description: "Get help with orders & downloads",
+    href: "mailto:support@metricmart.in",
+    icon: MailLove01Icon,
+    color: "#0071E3",
+  },
+  {
+    label: "Instagram DM",
+    description: "Quick replies from our team",
+    href: "https://www.instagram.com/walferlab/",
+    icon: InstagramIcon,
+    color: "#E1306C",
+  },
+  {
+    label: "Messenger",
+    description: "Chat directly on Facebook",
+    href: "https://m.me/walfer.lab",
+    icon: MessengerIcon,
+    color: "#0084FF",
+  },
+  {
+    label: "Telegram",
+    description: "Join updates & support chat",
+    href: "https://t.me/metricmart",
+    icon: TelegramIcon,
+    color: "#26A5E4",
+  },
 ];
 
 export default function HelpPage() {
   const [openIndex, setOpenIndex] = useState<number | null>(null);
+  const [query, setQuery] = useState("");
 
-  const toggleFaq = (index: number) => {
-    setOpenIndex(openIndex === index ? null : index);
-  };
-
-  const handleMail = () => {
-    window.open("mailto:support@metricmart.in", "_blank");
-  };
-
-  const handleInstagram = () => {
-    window.open("https://www.instagram.com/walferlab/", "_blank");
-  };
-
-  const handleMessenger = () => {
-    window.open("https://m.me/walfer.lab", "_blank");
-  };
-
-  const handleMessageFavourite = () => {
-    window.open("https://t.me/metricmart", "_blank");
-  };
+  const filteredFaqs = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!q) return faqs;
+    return faqs.filter(
+      (f) =>
+        f.question.toLowerCase().includes(q) ||
+        f.answer.toLowerCase().includes(q)
+    );
+  }, [query]);
 
   return (
-    <main className="flex flex-col items-center p-4">
-      <div className="flex flex-col items-center justify-center py-8 text-center">
-        <h1 className="text-4xl text-black/80 font-general font-black mb-2 tracking-tight">Need help?</h1>
-        <p className="text-sm text-gray-500 font-general font-medium">
-          We&apos;re here to help you make the most of metricmart
-        </p>
-      </div>
-
-      <div className="w-full max-w-2xl flex flex-col divide-y-2 divide-gray-200 ring-2 ring-gray-200 rounded-xl overflow-hidden relative">
-        
-        {faqs.map((faq, index) => {
-          const isOpen = openIndex === index;
-
-          return (
-            <div
-              key={index}
-              onClick={() => toggleFaq(index)}
-              className="flex flex-col bg-gray-100 p-4 cursor-pointer transition-colors duration-200 hover:bg-gray-200"
-            >
-              <div className="flex items-center justify-between">
-                <p 
-                  className={`text-sm font-general transition-colors duration-200 ${
-                    isOpen ? "text-gray-900 font-semibold" : "text-gray-800 font-medium"
-                  }`}
-                >
-                  {faq.question}
-                </p>
-                <div
-                  className={`transform transition-transform duration-300 ${
-                    isOpen ? "rotate-180 text-gray-900" : "rotate-0 text-gray-500"
-                  }`}
-                >
-                  <HugeiconsIcon icon={ArrowDown01Icon} size={20} />
-                </div>
-              </div>
-
-              <div
-                className={`grid transition-all duration-300 ease-in-out ${
-                  isOpen ? "grid-rows-[1fr] opacity-100 mt-3" : "grid-rows-[0fr] opacity-0 mt-0"
-                }`}
-              >
-                <div className="overflow-hidden">
-                  <p className="text-sm text-gray-600 font-general font-medium">
-                    {faq.answer}
-                  </p>
-                </div>
-              </div>
-            </div>
-          );
-        })}
-      </div>
-
-      <div className="w-full flex flex-col gap-6 items-center mt-10">
-        <p className="text-2xl text-gray-500 font-general font-semibold tracking-tight">
-          Send us your{' '}
-          <span className="relative inline-block text-gray-800">
-            message
-            {/* Freehand SVG Underline */}
-            <svg
-              className="absolute left-0 w-full h-3 -bottom-2 text-blue-500"
-              viewBox="0 0 100 10"
-              preserveAspectRatio="none"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-              strokeLinecap="round"
-            >
-              <path d="M2,8 C20,2 60,0 98,7" />
-            </svg>
-          </span>{' '}
-          now!
-        </p>
-
-        <div className="flex flex-row gap-4">
-          <HugeiconsIcon icon={MailLove01Icon} onClick={()=>handleMail()} size={20} strokeWidth={2} className="text-blue-500 bg-gray-100 p-2 w-12 h-12 rounded-2xl cursor-pointer" />
-          <HugeiconsIcon icon={InstagramIcon} onClick={()=>handleInstagram()} size={20} strokeWidth={2} className="text-blue-500 bg-gray-100 p-2 w-12 h-12 rounded-2xl cursor-pointer" />
-          <HugeiconsIcon icon={MessengerIcon} onClick={()=>handleMessenger()} size={20} strokeWidth={2} className="text-blue-500 bg-gray-100 p-2 w-12 h-12 rounded-2xl cursor-pointer" />
-          <HugeiconsIcon icon={TelegramIcon} onClick={()=>handleMessageFavourite()} size={20} strokeWidth={2} className="text-blue-500 bg-gray-100 p-2 w-12 h-12 rounded-2xl cursor-pointer" />
+    <main className="w-full max-w-4xl mx-auto px-4 sm:px-6 py-10 sm:py-14 flex flex-col gap-12">
+      {/* Header + Instant FAQ Search */}
+      <div className="flex flex-col items-center text-center gap-4 max-w-xl mx-auto w-full">
+        <div className="flex flex-col gap-1.5">
+          <h1 className="text-3xl sm:text-4xl font-bold tracking-[-0.03em] text-ink-primary">
+            Help Center
+          </h1>
+          <p className="text-sm sm:text-base font-medium text-ink-secondary">
+            Answers for buying, downloading, and managing your orders on Metricmart
+          </p>
         </div>
-      </div>      
 
+        <div className="relative w-full mt-1">
+          <HugeiconsIcon
+            icon={AiSearch02Icon}
+            size={18}
+            strokeWidth={1.6}
+            className="absolute left-4 top-1/2 -translate-y-1/2 text-ink-muted pointer-events-none"
+          />
+          <input
+            type="text"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="Search help articles"
+            aria-label="Search help articles"
+            className="w-full h-11 pl-11 pr-4 rounded-full bg-surface-secondary border border-black/10 focus:bg-white focus:border-[#0071E3] outline-none ring-0 shadow-none text-sm font-medium text-ink-primary placeholder:text-ink-muted transition-colors"
+          />
+        </div>
+      </div>
+
+      {/* Quick Shortcut Strip (standalone colored icons, zero boxes around icons) */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 max-w-2xl mx-auto w-full">
+        <Link
+          href="/orders"
+          className="group flex items-center justify-between gap-3.5 p-5 rounded-2xl border border-black/[0.08] hover:border-[#0071E3]/40 bg-white transition-colors"
+        >
+          <div className="flex items-center gap-3.5 min-w-0">
+            <HugeiconsIcon
+              icon={ReceiptDollarIcon}
+              size={28}
+              strokeWidth={1.6}
+              className="w-7 h-7 text-[#0071E3] shrink-0"
+            />
+            <div className="min-w-0">
+              <p className="text-sm font-semibold text-ink-primary truncate">
+                Track or Restore an Order
+              </p>
+              <p className="text-xs font-medium text-ink-secondary truncate">
+                Download files or recover past purchases
+              </p>
+            </div>
+          </div>
+          <HugeiconsIcon
+            icon={ArrowUpRight01Icon}
+            size={16}
+            strokeWidth={1.6}
+            className="text-ink-muted group-hover:text-apple-blue shrink-0 transition-colors"
+          />
+        </Link>
+
+        <Link
+          href="/discover"
+          className="group flex items-center justify-between gap-3.5 p-5 rounded-2xl border border-black/[0.08] hover:border-[#0071E3]/40 bg-white transition-colors"
+        >
+          <div className="flex items-center gap-3.5 min-w-0">
+            <HugeiconsIcon
+              icon={DiscoverCircleIcon}
+              size={28}
+              strokeWidth={1.6}
+              className="w-7 h-7 text-[#5856D6] shrink-0"
+            />
+            <div className="min-w-0">
+              <p className="text-sm font-semibold text-ink-primary truncate">
+                Browse Products
+              </p>
+              <p className="text-xs font-medium text-ink-secondary truncate">
+                Explore templates, guides, and free items
+              </p>
+            </div>
+          </div>
+          <HugeiconsIcon
+            icon={ArrowUpRight01Icon}
+            size={16}
+            strokeWidth={1.6}
+            className="text-ink-muted group-hover:text-apple-blue shrink-0 transition-colors"
+          />
+        </Link>
+      </div>
+
+      {/* Open Hairline-Divided FAQ Accordion (all closed by default) */}
+      <section aria-label="Frequently asked questions" className="max-w-2xl mx-auto w-full">
+        <h2 className="text-xl font-bold tracking-[-0.02em] text-ink-primary mb-3">
+          Frequently asked questions
+        </h2>
+
+        {filteredFaqs.length === 0 ? (
+          <p className="py-10 text-center text-sm font-medium text-ink-secondary border-t border-black/[0.08]">
+            No answers matched &ldquo;{query.trim()}&rdquo;.
+          </p>
+        ) : (
+          <div className="divide-y divide-black/[0.08] border-y border-black/[0.08]">
+            {filteredFaqs.map((faq, index) => {
+              const isOpen = openIndex === index;
+              return (
+                <div key={faq.question} className="flex flex-col">
+                  <button
+                    type="button"
+                    aria-expanded={isOpen}
+                    onClick={() => setOpenIndex(isOpen ? null : index)}
+                    className="w-full flex items-center justify-between gap-4 py-5 text-left cursor-pointer group"
+                  >
+                    <span className="text-[15px] font-semibold text-ink-primary group-hover:text-apple-blue transition-colors">
+                      {faq.question}
+                    </span>
+                    <HugeiconsIcon
+                      icon={isOpen ? MinusSignIcon : PlusSignIcon}
+                      size={18}
+                      strokeWidth={1.6}
+                      className="shrink-0 text-ink-secondary"
+                    />
+                  </button>
+
+                  {isOpen && (
+                    <div className="pb-5 pr-8 text-sm font-medium leading-relaxed text-ink-body">
+                      {faq.answer}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </section>
+
+      {/* Large Assistance Cards (standalone brand-colored Hugeicons, zero circle wrappers) */}
+      <section aria-label="Contact support" className="flex flex-col gap-5">
+        <div className="flex flex-col gap-1">
+          <h2 className="text-2xl font-bold tracking-[-0.02em] text-ink-primary">
+            Still need assistance?
+          </h2>
+          <p className="text-sm font-medium text-ink-secondary">
+            Choose the channel that works best for you
+          </p>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+          {SUPPORT_CHANNELS.map((channel) => (
+            <a
+              key={channel.label}
+              href={channel.href}
+              target={channel.href.startsWith("http") ? "_blank" : undefined}
+              rel={
+                channel.href.startsWith("http")
+                  ? "noopener noreferrer"
+                  : undefined
+              }
+              className="group p-5 rounded-2xl border border-black/[0.08] hover:border-[#0071E3]/40 bg-white transition-colors flex flex-col justify-between gap-5"
+            >
+              <div className="flex items-start justify-between gap-2">
+                <HugeiconsIcon
+                  icon={channel.icon}
+                  size={32}
+                  strokeWidth={1.6}
+                  className="w-8 h-8 shrink-0"
+                  style={{ color: channel.color }}
+                />
+                <HugeiconsIcon
+                  icon={ArrowUpRight01Icon}
+                  size={16}
+                  strokeWidth={1.6}
+                  className="text-ink-muted group-hover:text-apple-blue transition-colors shrink-0"
+                />
+              </div>
+
+              <div className="flex flex-col gap-1">
+                <span className="text-[15px] font-semibold text-ink-primary">
+                  {channel.label}
+                </span>
+                <span className="text-xs font-medium text-ink-secondary leading-relaxed">
+                  {channel.description}
+                </span>
+              </div>
+            </a>
+          ))}
+        </div>
+      </section>
     </main>
   );
 }

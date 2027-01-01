@@ -12,6 +12,7 @@ import {
 import { HugeiconsIcon } from "@hugeicons/react";
 import { useState, useEffect, useCallback, useRef } from "react";
 import { safeParseJsonResponse } from "@/lib/payments/http";
+import type { ProductPricingType } from "@/lib/products/types";
 import {
   getGaClientIdFromCookie,
   trackAddPaymentInfo,
@@ -39,6 +40,9 @@ interface CheckoutModalProps {
   productTitle: string;
   price: string | number;
   discount?: string | number | null;
+  pricingType?: ProductPricingType;
+  /** Buyer-chosen amount for pay-what-you-want products. Ignored server-side for fixed items. */
+  customAmount?: number | null;
   /** Set when returning from Cashfree hosted checkout redirect (?order_id=...). */
   initialOrderId?: string | null;
 }
@@ -90,7 +94,7 @@ export default function CheckoutModal(props: CheckoutModalProps) {
   if (!props.isOpen) return null;
   return (
     <CheckoutModalInner
-      key={`${props.productId}-${props.initialOrderId ?? "new"}`}
+      key={`${props.productId}-${props.initialOrderId ?? "new"}-${props.customAmount ?? "std"}`}
       {...props}
     />
   );
@@ -103,6 +107,8 @@ function CheckoutModalInner({
   productTitle,
   price,
   discount,
+  pricingType,
+  customAmount = null,
   initialOrderId = null,
 }: CheckoutModalProps) {
   const [step, setStep] = useState<ModalStep>(
@@ -129,11 +135,15 @@ function CheckoutModalInner({
   const overlayRef = useRef<HTMLDivElement>(null);
   const isSubmittingRef = useRef(false);
 
-  const numPrice = parseFloat(String(price).replace(/[^0-9.]/g, ""));
-  const numDiscount = parseFloat(
-    String(discount || "0").replace(/[^0-9.]/g, "")
-  );
-  const hasProductDiscount = !isNaN(numDiscount) && numDiscount > 0;
+  const isPwyw = pricingType === "pay_what_you_want";
+  const numPrice =
+    isPwyw && customAmount !== null && Number.isFinite(customAmount)
+      ? customAmount
+      : parseFloat(String(price).replace(/[^0-9.]/g, ""));
+  const numDiscount = isPwyw
+    ? 0
+    : parseFloat(String(discount || "0").replace(/[^0-9.]/g, ""));
+  const hasProductDiscount = !isPwyw && !isNaN(numDiscount) && numDiscount > 0;
   const isPercentage =
     String(discount || "").includes("%") ||
     (numDiscount > 0 && numDiscount <= 100);
@@ -385,7 +395,8 @@ function CheckoutModalInner({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           productId,
-          couponCode: quote?.coupon?.code ?? null,
+          couponCode: isPwyw ? null : (quote?.coupon?.code ?? null),
+          ...(isPwyw && customAmount !== null ? { customAmount } : {}),
           customerMobile: cleanPhone,
           idempotencyKey,
           ...(gaClientId ? { gaClientId } : {}),
@@ -463,6 +474,8 @@ function CheckoutModalInner({
     productTitle,
     localDiscounted,
     numPrice,
+    isPwyw,
+    customAmount,
   ]);
 
   const handleManualStatusRecheck = useCallback(async () => {
@@ -563,6 +576,7 @@ function CheckoutModalInner({
         <div className="px-5 py-4 flex flex-col gap-4">
           {step === "bill" && (
             <>
+              {!isPwyw && (
               <div className="flex flex-col gap-2">
                 {displayCoupon ? (
                   <div className="flex items-center justify-between gap-2 px-3 py-2.5 bg-blue-50 rounded-lg">
@@ -596,7 +610,7 @@ function CheckoutModalInner({
                       placeholder="Have a coupon code?"
                       maxLength={20}
                       type="text"
-                      className="px-3 pr-16 py-2 w-full rounded-lg font-general font-medium uppercase text-black/80 text-sm border border-neutral-300 focus:outline-none focus:border-blue-600"
+                      className="px-4 pr-16 py-2.5 w-full rounded-full font-medium uppercase text-ink-primary text-sm bg-surface-secondary border border-black/10 focus:bg-white focus:border-[#0071E3] outline-none ring-0 shadow-none transition-colors"
                     />
 
                     <button
@@ -625,9 +639,13 @@ function CheckoutModalInner({
                   </p>
                 )}
               </div>
+              )}
 
               <div className="flex flex-col rounded-xl border border-neutral-100 bg-neutral-50 overflow-hidden">
-                <BillRow label="Original Price" value={fmt(displayBase)} />
+                <BillRow
+                  label={isPwyw ? "Your Price" : "Original Price"}
+                  value={fmt(displayBase)}
+                />
 
                 {displayProductDiscount != null && displayProductDiscount > 0 && (
                   <BillRow
@@ -692,7 +710,7 @@ function CheckoutModalInner({
                       setMobileError("");
                     }}
                     placeholder="10-digit mobile number"
-                    className="pl-11 pr-3 py-2 w-full rounded-lg font-general font-medium text-black/85 text-sm border border-neutral-300 focus:outline-none focus:border-blue-600"
+                    className="pl-11 pr-4 py-2.5 w-full rounded-full font-medium text-ink-primary text-sm bg-surface-secondary border border-black/10 focus:bg-white focus:border-[#0071E3] outline-none ring-0 shadow-none transition-colors"
                   />
                 </div>
                 {mobileError && (
@@ -706,7 +724,7 @@ function CheckoutModalInner({
                 disabled={isBusy || couponLoading}
                 onClick={handlePayNow}
                 className="
-                  w-full py-3.5 rounded-xl text-sm font-semibold
+                  w-full py-3.5 rounded-full text-sm font-medium
                   bg-neutral-900 text-white
                   hover:bg-neutral-700 active:scale-[0.98]
                   disabled:opacity-60 disabled:cursor-not-allowed
@@ -758,7 +776,7 @@ function CheckoutModalInner({
                 <button
                   type="button"
                   onClick={handleManualStatusRecheck}
-                  className="px-4 py-2 rounded-xl text-xs font-semibold border border-neutral-200 text-neutral-700 hover:bg-neutral-50 transition-colors cursor-pointer"
+                  className="px-4 py-2 rounded-full text-xs font-medium border border-black/[0.08] text-ink-primary hover:bg-surface-secondary transition-colors cursor-pointer"
                 >
                   Check Payment Status
                 </button>
@@ -886,7 +904,7 @@ function CheckoutModalInner({
                   onClick={() =>
                     onPaymentSuccess(receipt.saleId, receipt.orderId)
                   }
-                  className="w-full py-3 rounded-xl text-sm font-semibold font-general bg-blue-500 text-white hover:bg-blue-600 transition-colors cursor-pointer flex items-center justify-center gap-2"
+                  className="w-full py-3 rounded-full text-sm font-medium bg-apple-blue text-white hover:bg-apple-blue-hover transition-colors cursor-pointer flex items-center justify-center gap-2"
                 >
                   <HugeiconsIcon icon={Download01Icon} size={17} />
                   <span>Download Your File</span>
@@ -895,7 +913,7 @@ function CheckoutModalInner({
                 <Link
                   href="/orders"
                   onClick={onClose}
-                  className="w-full py-2.5 rounded-xl text-xs font-semibold font-general text-center border border-neutral-200 text-neutral-700 hover:bg-neutral-50 transition-colors"
+                  className="w-full py-2.5 rounded-full text-xs font-medium text-center border border-black/[0.08] text-ink-primary hover:bg-surface-secondary transition-colors"
                 >
                   View in Order History
                 </Link>
@@ -918,7 +936,7 @@ function CheckoutModalInner({
                   <button
                     type="button"
                     onClick={handleManualStatusRecheck}
-                    className="px-4 py-2 rounded-xl text-xs font-semibold border border-neutral-200 text-neutral-700 hover:bg-neutral-50 transition-colors cursor-pointer"
+                    className="px-4 py-2 rounded-full text-xs font-medium border border-black/[0.08] text-ink-primary hover:bg-surface-secondary transition-colors cursor-pointer"
                   >
                     Recheck Status
                   </button>
@@ -932,7 +950,7 @@ function CheckoutModalInner({
                     setIdempotencyKey(createClientIdempotencyKey());
                     setStep("bill");
                   }}
-                  className="px-5 py-2 rounded-xl text-xs font-semibold bg-neutral-900 text-white hover:bg-neutral-700 transition-colors cursor-pointer"
+                  className="px-5 py-2 rounded-full text-xs font-medium bg-ink-primary text-white hover:bg-[#333336] transition-colors cursor-pointer"
                 >
                   Try Again
                 </button>

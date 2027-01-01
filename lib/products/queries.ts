@@ -18,7 +18,7 @@ export const SEARCH_PAGE_SIZE = 24;
 export const AUTOCOMPLETE_LIMIT = 6;
 
 export const PRODUCT_DETAIL_SELECT =
-  "id, seller_id, title, description, category, price, image_urls, properties, discount, views, is_live, created_at";
+  "id, seller_id, title, description, category, price, suggested_price, pricing_type, image_urls, properties, discount, discount_percent, status, views, is_live, created_at";
 
 interface RawProductCardRow {
   id: string;
@@ -145,11 +145,15 @@ export async function fetchCategoryProductsPage(
 
   const pageSize = Math.min(Math.max(limit, 1), 48);
 
+  // `rating` sort uses popular RPC as base and sorts strictly by verified ratings
+  // so existing Supabase RPC signatures remain 100% compatible without breaking.
+  const rpcSort = sortBy === "rating" ? "popular" : sortBy;
+
   let query = client.rpc("list_products", {
     p_category: category?.trim() || null,
     p_min_price: null,
     p_max_price: null,
-    p_sort_by: sortBy,
+    p_sort_by: rpcSort,
     p_limit: pageSize + 1,
     p_cursor_created_at: cursor?.created_at ?? null,
     p_cursor_price: cursor?.price ?? null,
@@ -317,16 +321,39 @@ export async function fetchProductDetails(
     return null;
   }
 
+  const rawPrice = Number(data.price ?? 0);
+  const rawPricingType =
+    typeof data.pricing_type === "string"
+      ? data.pricing_type.trim().toLowerCase()
+      : null;
+  const pricingType =
+    rawPricingType === "free" ||
+    rawPricingType === "pay_what_you_want" ||
+    rawPricingType === "fixed"
+      ? rawPricingType
+      : rawPrice <= 0
+        ? "free"
+        : "fixed";
+  const discountPct =
+    data.discount_percent != null
+      ? Number(data.discount_percent)
+      : Number(data.discount ?? 0);
+
   return {
     id: data.id,
     seller_id: data.seller_id,
     title: data.title,
     description: data.description ?? null,
     category: data.category ?? null,
-    price: Number(data.price ?? 0),
+    price: rawPrice,
     image_urls: Array.isArray(data.image_urls) ? data.image_urls : [],
     properties: data.properties ?? null,
-    discount: Number(data.discount ?? 0),
+    discount: discountPct,
+    pricing_type: pricingType,
+    suggested_price:
+      data.suggested_price != null ? Number(data.suggested_price) : null,
+    discount_percent: discountPct,
+    status: data.status === "draft" ? "draft" : "published",
     views: Number(data.views ?? 0),
     is_live: Boolean(data.is_live),
     created_at: data.created_at,

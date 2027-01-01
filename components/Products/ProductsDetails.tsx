@@ -1,10 +1,24 @@
 "use client";
 
-import { Suspense, useState, useCallback } from "react";
+import { Suspense, useMemo, useState, useCallback } from "react";
+import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import {
+  CheckmarkBadge01Icon,
+  Download01Icon,
+  FlashIcon,
+  Loading03Icon,
+  Shield01Icon,
+  ShoppingBag02Icon,
+  StarIcon,
+  Store01Icon,
+} from "@hugeicons/core-free-icons";
+import { HugeiconsIcon } from "@hugeicons/react";
 import CheckoutModal from "@/components/Payments/CheckoutModal";
 import DownloadModal from "@/components/Download/DownloadModal";
 import { trackBeginCheckout, trackButtonClick } from "@/lib/analytics";
+import { safeParseJsonResponse } from "@/lib/payments/http";
+import type { ProductPricingType } from "@/lib/products/types";
 
 export interface PropertyItem {
   label: string;
@@ -16,10 +30,139 @@ export interface ProductDetailsProps {
   description?: string;
   price?: string | number;
   discount?: string | number;
+  pricingType?: ProductPricingType;
+  suggestedPrice?: number | null;
+  avgRating?: number | null;
+  reviewCount?: number;
+  storeName?: string | null;
+  storeHandle?: string | null;
   properties?: PropertyItem[] | Record<string, string | number>;
   productId?: string;
-  /** Set by the server when a valid purchase cookie exists for this product. */
   existingSaleId?: string | null;
+}
+
+const MAX_PWYW_AMOUNT = 100000;
+
+function formatDisplayStoreName(
+  storeName?: string | null,
+  storeHandle?: string | null
+): string | null {
+  const cleanedName = storeName?.trim().replace(/^@+/, "");
+  if (cleanedName) return cleanedName;
+  const cleanedHandle = storeHandle?.trim().replace(/^@+/, "");
+  if (cleanedHandle) return cleanedHandle;
+  return null;
+}
+
+function buildPwywPresets(
+  minPrice: number,
+  suggestedPrice: number | null
+): Array<{ amount: number; label: string }> {
+  const candidates = new Set<number>();
+  candidates.add(minPrice);
+  if (suggestedPrice !== null && suggestedPrice >= minPrice && suggestedPrice <= MAX_PWYW_AMOUNT) {
+    candidates.add(suggestedPrice);
+  }
+  const anchors = [49, 99, 199, 499, 999];
+  for (const val of anchors) {
+    if (candidates.size >= 4) break;
+    if (val >= minPrice && val <= MAX_PWYW_AMOUNT) {
+      candidates.add(val);
+    }
+  }
+  return Array.from(candidates)
+    .sort((a, b) => a - b)
+    .slice(0, 4)
+    .map((amount) => ({
+      amount,
+      label: `₹${amount.toLocaleString("en-IN")}`,
+    }));
+}
+
+function GetForFreeButton({
+  productId,
+  label = "Get for Free",
+}: {
+  productId: string;
+  label?: string;
+}) {
+  const router = useRouter();
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const handleClaimFreeOrder = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    trackButtonClick({
+      label: "get_for_free",
+      location: "product_details",
+      itemId: productId,
+    });
+
+    try {
+      const res = await fetch("/api/orders/free", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ productId }),
+      });
+      const parsed = await safeParseJsonResponse<{
+        orderId?: string;
+        error?: string;
+      }>(res);
+
+      if (parsed.ok && parsed.data?.orderId) {
+        router.push(`/orders/${encodeURIComponent(parsed.data.orderId)}`);
+        return;
+      }
+
+      setError(
+        parsed.data?.error ??
+          "Could not complete your free order right now. Please try again."
+      );
+    } catch {
+      setError("Network error while claiming this item. Please try again.");
+    } finally {
+      setLoading(false);
+    }
+  }, [productId, router]);
+
+  return (
+    <div className="flex flex-col gap-2.5 w-full">
+      <button
+        id="get-for-free-btn"
+        type="button"
+        onClick={() => void handleClaimFreeOrder()}
+        disabled={loading}
+        className="w-full h-12 rounded-full text-[15px] font-semibold bg-apple-blue hover:bg-apple-blue-hover text-white transition-colors cursor-pointer flex items-center justify-center gap-2 disabled:opacity-65 disabled:cursor-not-allowed"
+      >
+        {loading ? (
+          <>
+            <HugeiconsIcon
+              icon={Loading03Icon}
+              size={18}
+              strokeWidth={1.6}
+              className="animate-spin"
+            />
+            <span>Setting up order...</span>
+          </>
+        ) : (
+          <>
+            <HugeiconsIcon icon={Download01Icon} size={18} strokeWidth={1.6} />
+            <span>{label}</span>
+          </>
+        )}
+      </button>
+
+      {error && (
+        <p
+          role="alert"
+          className="text-xs font-medium text-apple-red bg-apple-red-soft rounded-2xl px-4 py-2.5"
+        >
+          {error}
+        </p>
+      )}
+    </div>
+  );
 }
 
 function CheckoutController({
@@ -27,6 +170,12 @@ function CheckoutController({
   title,
   price,
   discount,
+  pricingType,
+  isFree,
+  isPwyw,
+  customAmount,
+  customAmountValid,
+  customAmountError,
   purchasedSaleId,
   purchasedOrderId,
   onPaymentSuccess,
@@ -35,6 +184,12 @@ function CheckoutController({
   title?: string;
   price: string | number;
   discount?: string | number;
+  pricingType?: ProductPricingType;
+  isFree: boolean;
+  isPwyw: boolean;
+  customAmount: number | null;
+  customAmountValid: boolean;
+  customAmountError: string | null;
   purchasedSaleId: string | null;
   purchasedOrderId: string | null;
   onPaymentSuccess: (saleId: string, orderId?: string) => void;
@@ -47,12 +202,16 @@ function CheckoutController({
   const zapOrderFromUrl = rawOrderParam ? rawOrderParam.split("?")[0].trim() : null;
 
   const [isCheckoutOpen, setIsCheckoutOpen] = useState(
-    Boolean(zapOrderFromUrl)
+    Boolean(!isFree && zapOrderFromUrl)
   );
   const [isDownloadOpen, setIsDownloadOpen] = useState(false);
 
-  const clearZapOrderParam = useCallback(() => {
-    if (!searchParams.get("zap_order") && !searchParams.get("order_id") && !searchParams.get("utr")) {
+  const clearOrderParam = useCallback(() => {
+    if (
+      !searchParams.get("zap_order") &&
+      !searchParams.get("order_id") &&
+      !searchParams.get("utr")
+    ) {
       return;
     }
     const next = new URLSearchParams(searchParams.toString());
@@ -67,20 +226,24 @@ function CheckoutController({
     (saleId: string, orderId?: string) => {
       onPaymentSuccess(saleId, orderId);
       setIsCheckoutOpen(false);
+      clearOrderParam();
+      if (orderId) {
+        router.push(`/orders/${encodeURIComponent(orderId)}`);
+        return;
+      }
       setIsDownloadOpen(true);
-      clearZapOrderParam();
     },
-    [clearZapOrderParam, onPaymentSuccess]
+    [clearOrderParam, onPaymentSuccess, router]
   );
 
   const handleCloseCheckout = useCallback(() => {
     setIsCheckoutOpen(false);
-    clearZapOrderParam();
-  }, [clearZapOrderParam]);
+    clearOrderParam();
+  }, [clearOrderParam]);
 
-  return (
-    <>
-      {purchasedSaleId ? (
+  if (purchasedSaleId) {
+    return (
+      <>
         <button
           id="open-download-modal-btn"
           type="button"
@@ -92,26 +255,59 @@ function CheckoutController({
             });
             setIsDownloadOpen(true);
           }}
-          className="
-            w-full py-3 rounded-xl text-sm
-            bg-blue-500 text-white font-general font-semibold
-            hover:bg-blue-600 active:scale-[0.98] transition-all duration-150 cursor-pointer
-            flex items-center justify-center gap-2
-          "
+          className="w-full h-12 rounded-full text-[15px] bg-apple-blue text-white font-semibold hover:bg-apple-blue-hover transition-colors cursor-pointer flex items-center justify-center gap-2"
         >
-          <DownloadSvg />
-          Download Your File
+          <HugeiconsIcon icon={Download01Icon} size={18} strokeWidth={1.6} />
+          <span>Download File</span>
         </button>
-      ) : (
+
+        <DownloadModal
+          isOpen={isDownloadOpen}
+          onClose={() => setIsDownloadOpen(false)}
+          saleId={purchasedSaleId}
+          orderId={purchasedOrderId}
+          productTitle={title ?? "Product"}
+        />
+      </>
+    );
+  }
+
+  if (isFree) {
+    return <GetForFreeButton productId={productId} />;
+  }
+
+  // PWYW buyer chose ₹0 (valid only when DB minimum price is ₹0)
+  if (isPwyw && customAmountValid && customAmount === 0) {
+    return <GetForFreeButton productId={productId} label="Get for Free" />;
+  }
+
+  const buyButtonDisabled = isPwyw && (!customAmountValid || customAmount === null);
+  const buyButtonLabel = isPwyw
+    ? customAmountValid && customAmount !== null && customAmount > 0
+      ? `Pay ₹${customAmount.toLocaleString("en-IN", { maximumFractionDigits: 2 })}`
+      : "Enter an amount"
+    : "Buy Now";
+
+  return (
+    <>
+      <div className="flex flex-col gap-2 w-full">
         <button
           id="buy-now-btn"
           type="button"
+          disabled={buyButtonDisabled}
           onClick={() => {
-            const rawNum = parseFloat(String(price).replace(/[^0-9.]/g, "")) || 0;
-            const discNum = parseFloat(String(discount || "0").replace(/[^0-9.]/g, "")) || 0;
-            const finalVal =
-              discNum > 0
-                ? Math.max(0, Math.round((rawNum - (rawNum * discNum) / 100) * 100) / 100)
+            if (buyButtonDisabled) return;
+            const rawNum =
+              parseFloat(String(price).replace(/[^0-9.]/g, "")) || 0;
+            const discNum =
+              parseFloat(String(discount || "0").replace(/[^0-9.]/g, "")) || 0;
+            const finalVal = isPwyw
+              ? (customAmount ?? rawNum)
+              : discNum > 0
+                ? Math.max(
+                    0,
+                    Math.round((rawNum - (rawNum * discNum) / 100) * 100) / 100
+                  )
                 : rawNum;
             trackBeginCheckout({
               value: finalVal,
@@ -124,18 +320,22 @@ function CheckoutController({
             });
             setIsCheckoutOpen(true);
           }}
-          className="
-            w-full py-3 rounded-xl text-sm font-semibold
-            bg-neutral-900 text-white
-            hover:bg-neutral-700 active:scale-[0.98]
-            transition-all duration-150 cursor-pointer
-            flex items-center justify-center gap-2
-          "
+          className="w-full h-12 rounded-full text-[15px] font-semibold bg-apple-blue text-white hover:bg-apple-blue-hover transition-colors cursor-pointer flex items-center justify-center gap-2 disabled:opacity-55 disabled:cursor-not-allowed"
         >
-          <LockSvg />
-          Buy Now
+          <HugeiconsIcon
+            icon={ShoppingBag02Icon}
+            size={18}
+            strokeWidth={1.6}
+          />
+          <span>{buyButtonLabel}</span>
         </button>
-      )}
+
+        {isPwyw && customAmountError && (
+          <p role="alert" className="text-xs font-medium text-apple-red px-1">
+            {customAmountError}
+          </p>
+        )}
+      </div>
 
       <CheckoutModal
         isOpen={isCheckoutOpen}
@@ -143,20 +343,12 @@ function CheckoutController({
         onPaymentSuccess={handleSuccess}
         productId={productId}
         productTitle={title ?? "Product"}
-        price={price}
-        discount={discount}
+        price={isPwyw ? (customAmount ?? price) : price}
+        discount={isPwyw ? undefined : discount}
+        pricingType={pricingType}
+        customAmount={isPwyw ? customAmount : null}
         initialOrderId={zapOrderFromUrl}
       />
-
-      {purchasedSaleId && (
-        <DownloadModal
-          isOpen={isDownloadOpen}
-          onClose={() => setIsDownloadOpen(false)}
-          saleId={purchasedSaleId}
-          orderId={purchasedOrderId}
-          productTitle={title ?? "Product"}
-        />
-      )}
     </>
   );
 }
@@ -166,6 +358,12 @@ const ProductDetails = ({
   description,
   price,
   discount,
+  pricingType,
+  suggestedPrice = null,
+  avgRating = null,
+  reviewCount = 0,
+  storeName,
+  storeHandle,
   properties,
   productId,
   existingSaleId,
@@ -176,12 +374,84 @@ const ProductDetails = ({
   );
   const [purchasedOrderId, setPurchasedOrderId] = useState<string | null>(null);
 
-  const numPrice = parseFloat(String(price || "").replace(/[^0-9.]/g, ""));
+  const rawNumPrice = parseFloat(String(price ?? "").replace(/[^0-9.]/g, ""));
+  const numPrice = Number.isFinite(rawNumPrice) ? rawNumPrice : 0;
+  const isPwyw = pricingType === "pay_what_you_want";
+  const isFree =
+    pricingType === "free" ||
+    (!isPwyw &&
+      (pricingType == null || pricingType === undefined) &&
+      !isNaN(rawNumPrice) &&
+      rawNumPrice <= 0);
+
+  const cleanSuggested =
+    suggestedPrice != null && Number.isFinite(Number(suggestedPrice))
+      ? Math.max(numPrice, Math.round(Number(suggestedPrice) * 100) / 100)
+      : null;
+
+  const [pwywInput, setPwywInput] = useState<string>(() => {
+    if (!isPwyw) return "";
+    if (cleanSuggested !== null && cleanSuggested > 0) {
+      return String(cleanSuggested);
+    }
+    return String(Math.max(0, numPrice));
+  });
+
+  const pwywParsed = useMemo(() => {
+    if (!isPwyw) {
+      return { value: null, valid: true, error: null as string | null };
+    }
+    const trimmed = pwywInput.trim();
+    if (trimmed === "") {
+      return {
+        value: null,
+        valid: false,
+        error:
+          numPrice > 0
+            ? `Enter ₹${numPrice} or more.`
+            : "Enter ₹0 or any amount you'd like to pay.",
+      };
+    }
+    const parsed = Number(trimmed);
+    if (!Number.isFinite(parsed) || parsed < 0) {
+      return {
+        value: null,
+        valid: false,
+        error: "Enter a valid amount.",
+      };
+    }
+    const rounded = Math.round(parsed * 100) / 100;
+    if (rounded < numPrice) {
+      return {
+        value: rounded,
+        valid: false,
+        error: `Minimum amount is ₹${numPrice}.`,
+      };
+    }
+    if (rounded > MAX_PWYW_AMOUNT) {
+      return {
+        value: rounded,
+        valid: false,
+        error: "Amount cannot exceed ₹1,00,000.",
+      };
+    }
+    return { value: rounded, valid: true, error: null as string | null };
+  }, [isPwyw, pwywInput, numPrice]);
+
+  const pwywPresets = useMemo(
+    () => (isPwyw ? buildPwywPresets(numPrice, cleanSuggested) : []),
+    [isPwyw, numPrice, cleanSuggested]
+  );
+
   const numDiscount = parseFloat(
     String(discount || "").replace(/[^0-9.]/g, "")
   );
   const hasDiscount =
-    !isNaN(numPrice) && !isNaN(numDiscount) && numDiscount > 0;
+    !isFree &&
+    !isPwyw &&
+    !isNaN(numPrice) &&
+    !isNaN(numDiscount) &&
+    numDiscount > 0;
   const isPercentage =
     String(discount || "").includes("%") || numDiscount <= 100;
 
@@ -194,104 +464,196 @@ const ProductDetails = ({
       ).toFixed(2)}`
     : null;
 
+  const displayStoreName = formatDisplayStoreName(storeName, storeHandle);
+  const cleanHandle = storeHandle?.trim().replace(/^@+/, "") || null;
+  const hasRating =
+    avgRating !== null && avgRating !== undefined && reviewCount > 0;
+
   const propertyList: PropertyItem[] = Array.isArray(properties)
     ? properties
     : properties && typeof properties === "object"
       ? Object.entries(properties).map(([label, value]) => ({ label, value }))
       : [];
 
-  const isLongDescription = Boolean(description && description.length > 140);
+  const isLongDescription = Boolean(description && description.length > 220);
   const displayedDescription =
     isLongDescription && !isExpanded
-      ? `${description?.slice(0, 140).trim()}...`
+      ? `${description?.slice(0, 220).trim()}...`
       : description;
 
   return (
-    <div className="flex flex-col gap-4 max-w-md w-full font-general text-neutral-950">
-      <div className="flex flex-col gap-1.5">
+    <div className="flex flex-col gap-6 w-full max-w-xl text-ink-primary">
+      <div className="flex flex-col gap-3">
+        {(displayStoreName || hasRating) && (
+          <div className="flex flex-wrap items-center gap-2">
+            {displayStoreName &&
+              (cleanHandle ? (
+                <Link
+                  href={`/@${cleanHandle}`}
+                  className="inline-flex items-center gap-1.5 h-8 px-3 rounded-full bg-surface-secondary hover:bg-[#EAEAEF] text-xs font-medium text-ink-primary transition-colors"
+                >
+                  <HugeiconsIcon
+                    icon={Store01Icon}
+                    size={13}
+                    strokeWidth={1.6}
+                    className="text-ink-secondary"
+                  />
+                  <span>{displayStoreName}</span>
+                </Link>
+              ) : (
+                <span className="inline-flex items-center gap-1.5 h-8 px-3 rounded-full bg-surface-secondary text-xs font-medium text-ink-primary">
+                  <HugeiconsIcon
+                    icon={Store01Icon}
+                    size={13}
+                    strokeWidth={1.6}
+                    className="text-ink-secondary"
+                  />
+                  <span>{displayStoreName}</span>
+                </span>
+              ))}
+
+            {hasRating && (
+              <a
+                href="#reviews"
+                className="inline-flex items-center gap-1 h-8 px-3 rounded-full bg-surface-secondary hover:bg-[#EAEAEF] text-xs font-medium text-ink-primary tabular-nums transition-colors"
+              >
+                <HugeiconsIcon
+                  icon={StarIcon}
+                  size={13}
+                  strokeWidth={1.6}
+                  className="text-amber-500 fill-amber-500"
+                />
+                <span>{avgRating!.toFixed(1)}</span>
+                <span className="text-ink-secondary">({reviewCount})</span>
+              </a>
+            )}
+          </div>
+        )}
+
         {title && (
-          <h1 className="text-xl sm:text-2xl font-semibold tracking-tight font-general text-neutral-950 leading-snug">
+          <h1 className="text-2xl sm:text-3xl font-bold tracking-[-0.03em] text-ink-primary leading-[1.15] break-words min-w-0">
             {title}
           </h1>
         )}
-        {(price || calculatedDiscountedPrice) && (
-          <div className="flex items-center gap-2">
-            <span className="text-2xl font-semibold text-blue-500 font-cabinet">
-              {calculatedDiscountedPrice || price}
-            </span>
-            {calculatedDiscountedPrice && price && (
-              <span className="text-sm text-zinc-500 line-through font-general font-medium">
-                {price}
+
+        {(isFree || price !== undefined || calculatedDiscountedPrice) && (
+          <div className="flex flex-wrap items-center gap-2.5 pt-0.5">
+            {isFree ? (
+              <span className="inline-flex items-center px-3.5 py-1 rounded-full bg-[#0071E3]/[0.08] text-[#0071E3] text-sm font-semibold">
+                Free
               </span>
-            )}
-            {discount && (
-              <span className="text-[11px] font-medium font-cabinet tracking-wide text-blue-700 bg-blue-100/80 px-2 py-0.5 rounded-md border border-blue-200/60">
-                {typeof discount === "number" ? `${discount}% OFF` : discount}
-              </span>
+            ) : isPwyw ? (
+              <div className="flex flex-wrap items-center gap-2.5">
+                <span className="text-2xl sm:text-3xl font-semibold tracking-[-0.02em] text-ink-primary tabular-nums">
+                  {numPrice > 0 ? `From ₹${numPrice}` : "Pay what you want"}
+                </span>
+                <span className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-[#0071E3]/[0.08] text-[#0071E3] text-xs font-semibold">
+                  {numPrice > 0 ? "Name your price" : "₹0+"}
+                </span>
+              </div>
+            ) : (
+              <>
+                <span className="text-2xl sm:text-3xl font-semibold tracking-[-0.02em] text-ink-primary tabular-nums">
+                  {calculatedDiscountedPrice || price}
+                </span>
+                {calculatedDiscountedPrice && price && (
+                  <span className="text-sm font-medium text-ink-muted line-through tabular-nums">
+                    {price}
+                  </span>
+                )}
+                {discount && (
+                  <span className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-apple-green-soft text-apple-green text-xs font-semibold">
+                    {typeof discount === "number"
+                      ? `${discount}% off`
+                      : `${discount} off`}
+                  </span>
+                )}
+              </>
             )}
           </div>
         )}
       </div>
 
-      {description && (
-        <>
-          <hr className="border-neutral-300" />
-          <div className="flex flex-col gap-1 text-sm tracking-wide text-neutral-600">
-            <p className="transition-all duration-200 font-general font-medium">
-              {displayedDescription}
-            </p>
-            {isLongDescription && (
-              <button
-                type="button"
-                onClick={() => setIsExpanded(!isExpanded)}
-                className="self-start mt-0.5 text-xs font-medium font-cabinet text-neutral-950 hover:text-neutral-800 underline underline-offset-4 cursor-pointer transition-colors"
-              >
-                {isExpanded ? "View less" : "View more"}
-              </button>
-            )}
-          </div>
-        </>
-      )}
-
-      {propertyList.length > 0 && (
-        <>
-          <hr className="border-neutral-300" />
-          <div className="flex flex-col gap-2">
-            <span className="text-sm font-medium font-general text-neutral-500">
-              Everything you need to know
+      {/* Pay What You Want selector (only when not already purchased) */}
+      {isPwyw && !purchasedSaleId && (
+        <div className="flex flex-col gap-3">
+          <div className="flex items-center justify-between gap-2">
+            <label
+              htmlFor="pwyw-amount-input"
+              className="text-xs font-semibold text-[#1D1D1F]"
+            >
+              Name a fair price
+            </label>
+            <span className="text-xs font-medium text-[#6E6E73] tabular-nums">
+              {cleanSuggested !== null && cleanSuggested > numPrice
+                ? `Suggested ₹${cleanSuggested}`
+                : numPrice > 0
+                  ? `Minimum ₹${numPrice}`
+                  : "Enter ₹0 or more"}
             </span>
-            <div className="flex flex-col divide-y divide-neutral-300 border border-neutral-300 rounded-xl bg-white/60 overflow-hidden">
-              {propertyList.map((prop, idx) => (
-                <div
-                  key={idx}
-                  className="flex items-center justify-between py-2 px-3 text-sm transition-colors hover:bg-neutral-50/60"
-                >
-                  <span className="text-neutral-700 font-medium font-general">
-                    {prop.label}
-                  </span>
-                  <span className="text-neutral-950 font-medium text-right font-general">
-                    {prop.value}
-                  </span>
-                </div>
-              ))}
-            </div>
           </div>
-        </>
+
+          <div className="relative flex items-center">
+            <span className="absolute left-4 z-10 text-sm font-semibold text-[#6E6E73] pointer-events-none">
+              ₹
+            </span>
+            <input
+              id="pwyw-amount-input"
+              type="number"
+              inputMode="decimal"
+              min={numPrice}
+              max={MAX_PWYW_AMOUNT}
+              step="1"
+              value={pwywInput}
+              onChange={(e) => setPwywInput(e.target.value)}
+              placeholder={String(cleanSuggested ?? numPrice)}
+              className="w-full h-11 pl-8 pr-4 rounded-full bg-[#F5F5F7] focus:bg-white border border-black/10 focus:border-[#0071E3] outline-none ring-0 shadow-none text-sm font-semibold text-[#1D1D1F] placeholder:text-[#86868B] tabular-nums transition-colors"
+            />
+          </div>
+
+          {pwywPresets.length > 1 && (
+            <div className="flex flex-wrap items-center gap-2">
+              {pwywPresets.map((preset) => {
+                const isSelected =
+                  pwywParsed.valid && pwywParsed.value === preset.amount;
+                return (
+                  <button
+                    key={preset.amount}
+                    type="button"
+                    onClick={() => setPwywInput(String(preset.amount))}
+                    className={`h-8 px-3.5 rounded-full text-xs font-semibold tabular-nums transition-colors cursor-pointer ${
+                      isSelected
+                        ? "bg-[#1D1D1F] text-white"
+                        : "bg-[#F5F5F7] hover:bg-[#ECECF0] text-[#1D1D1F]"
+                    }`}
+                  >
+                    {preset.label}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </div>
       )}
 
-      {productId && price && (
-        <>
-          <hr className="border-neutral-100" />
+      {productId && (
+        <div className="flex flex-col gap-3.5">
           <Suspense
             fallback={
-              <div className="w-full h-11 rounded-xl bg-neutral-200 animate-pulse" />
+              <div className="w-full h-12 rounded-full bg-surface-secondary animate-pulse" />
             }
           >
             <CheckoutController
               productId={productId}
               title={title}
-              price={price}
+              price={price ?? 0}
               discount={discount}
+              pricingType={pricingType}
+              isFree={isFree}
+              isPwyw={isPwyw}
+              customAmount={pwywParsed.value}
+              customAmountValid={pwywParsed.valid}
+              customAmountError={pwywParsed.error}
               purchasedSaleId={purchasedSaleId}
               purchasedOrderId={purchasedOrderId}
               onPaymentSuccess={(saleId, orderId) => {
@@ -300,47 +662,70 @@ const ProductDetails = ({
               }}
             />
           </Suspense>
-        </>
+
+          <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-xs font-medium text-ink-secondary pt-0.5">
+            <span className="inline-flex items-center gap-1.5">
+              <HugeiconsIcon icon={FlashIcon} size={14} strokeWidth={1.6} />
+              Instant Download
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <HugeiconsIcon icon={Shield01Icon} size={14} strokeWidth={1.6} />
+              Secure Checkout
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <HugeiconsIcon
+                icon={CheckmarkBadge01Icon}
+                size={14}
+                strokeWidth={1.6}
+              />
+              Verified File
+            </span>
+          </div>
+        </div>
+      )}
+
+      {description && (
+        <div className="flex flex-col gap-2 pt-5 border-t border-black/[0.08]">
+          <h2 className="text-sm font-semibold tracking-[-0.01em] text-ink-primary">
+            Overview
+          </h2>
+          <p className="text-sm font-medium leading-relaxed text-ink-body whitespace-pre-line">
+            {displayedDescription}
+          </p>
+          {isLongDescription && (
+            <button
+              type="button"
+              onClick={() => setIsExpanded(!isExpanded)}
+              className="self-start h-8 px-3.5 rounded-full bg-surface-secondary hover:bg-[#EAEAEF] text-xs font-semibold text-ink-primary cursor-pointer transition-colors mt-1"
+            >
+              {isExpanded ? "Show less" : "Read more"}
+            </button>
+          )}
+        </div>
+      )}
+
+      {propertyList.length > 0 && (
+        <div className="flex flex-col gap-2.5 pt-5 border-t border-black/[0.08]">
+          <h2 className="text-sm font-semibold tracking-[-0.01em] text-ink-primary">
+            Included details
+          </h2>
+          <div className="flex flex-col divide-y divide-black/[0.06] border-y border-black/[0.06]">
+            {propertyList.map((prop, idx) => (
+              <div
+                key={idx}
+                className="flex items-center justify-between gap-4 py-3 text-sm"
+              >
+                <span className="font-medium text-ink-secondary">{prop.label}</span>
+                <span className="text-ink-primary font-semibold text-right">
+                  {prop.value}
+                </span>
+              </div>
+            ))}
+          </div>
+        </div>
       )}
     </div>
   );
 };
-
-function DownloadSvg() {
-  return (
-    <svg
-      width="14"
-      height="14"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="2.2"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-    >
-      <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
-      <polyline points="7 10 12 15 17 10" />
-      <line x1="12" y1="15" x2="12" y2="3" />
-    </svg>
-  );
-}
-
-function LockSvg() {
-  return (
-    <svg
-      width="14"
-      height="14"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="2.2"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-    >
-      <rect x="3" y="11" width="18" height="11" rx="2" ry="2" />
-      <path d="M7 11V7a5 5 0 0 1 10 0v4" />
-    </svg>
-  );
-}
 
 export default ProductDetails;

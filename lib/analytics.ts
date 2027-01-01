@@ -101,10 +101,10 @@ export function getSavedConsentChoice(): ConsentChoice | null {
 export function persistConsentChoice(choice: ConsentChoice): void {
   if (typeof document === "undefined") return;
 
-  const isProdMetricMart =
+  const isProdMetricmart =
     window.location.hostname === "metricmart.in" ||
     window.location.hostname.endsWith(".metricmart.in");
-  const domainPart = isProdMetricMart ? "; domain=.metricmart.in" : "";
+  const domainPart = isProdMetricmart ? "; domain=.metricmart.in" : "";
   const securePart = window.location.protocol === "https:" ? "; Secure" : "";
   const maxAgeSeconds = 180 * 24 * 60 * 60;
 

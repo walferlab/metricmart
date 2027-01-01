@@ -1,12 +1,27 @@
-export type ProductSortOption = "newest" | "price_asc" | "price_desc" | "popular";
+export type ProductSortOption =
+  | "newest"
+  | "price_asc"
+  | "price_desc"
+  | "popular"
+  | "rating";
 export type SearchSortOption = "relevance" | ProductSortOption;
+
+export type ProductPricingType = "fixed" | "pay_what_you_want" | "free";
 
 export interface ProductCardItem {
   id: string;
+  seller_id?: string;
+  store_name?: string | null;
+  store_handle?: string | null;
   title: string;
   category: string | null;
   price: number;
   discount: number;
+  pricing_type?: ProductPricingType;
+  suggested_price?: number | null;
+  discount_percent?: number;
+  avg_rating?: number | null;
+  review_count?: number;
   thumbnail_url: string | null;
   created_at: string;
   views?: number;
@@ -21,6 +36,8 @@ export interface ProductPropertyItem {
 export interface ProductDetailItem {
   id: string;
   seller_id: string;
+  store_name?: string | null;
+  store_handle?: string | null;
   title: string;
   description: string | null;
   category: string | null;
@@ -28,6 +45,12 @@ export interface ProductDetailItem {
   image_urls: string[];
   properties: ProductPropertyItem[] | Record<string, string | number> | null;
   discount: number;
+  pricing_type?: ProductPricingType;
+  suggested_price?: number | null;
+  discount_percent?: number;
+  status?: "published" | "draft";
+  avg_rating?: number | null;
+  review_count?: number;
   views: number;
   is_live: boolean;
   created_at: string;

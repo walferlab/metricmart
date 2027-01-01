@@ -8,10 +8,19 @@ const nextConfig: NextConfig = {
         hostname: "vhdztucelmbajtxgsfgw.supabase.co",
         pathname: "/**",
       },
+      {
+        protocol: "https",
+        hostname: "images.unsplash.com",
+        pathname: "/**",
+      },
     ],
   },
   async rewrites() {
     return [
+      {
+        source: "/@:handle",
+        destination: "/store/:handle",
+      },
       {
         source: "/blogs",
         destination: "https://metricmart-blogs.vercel.app/blogs",

@@ -45,28 +45,140 @@ export function verifyCheckoutTokenHash(
 /**
  * Authoritative server-side bill computation from Supabase records.
  * Never trusts price, seller_id, or discount values supplied by the browser.
+ * For `pay_what_you_want`, validates `customAmount` strictly against the DB minimum.
  */
 export async function computeCheckoutPricing(
   admin: SupabaseClient,
   productId: string,
-  couponCode?: string | null
+  couponCode?: string | null,
+  customAmount?: number | null
 ): Promise<ComputedCheckoutPricing> {
   const { data: product, error: productError } = await admin
     .from("products")
-    .select("id, seller_id, title, price, discount, is_live")
+    .select(
+      "id, seller_id, title, price, suggested_price, discount, discount_percent, pricing_type, status, is_live"
+    )
     .eq("id", productId)
     .maybeSingle();
 
-  if (productError || !product || !product.is_live) {
+  if (productError || !product || !product.is_live || product.status === "draft") {
     throw Object.assign(new Error("Product not found"), { status: 404 });
   }
 
-  const basePrice = Number(product.price);
-  if (!Number.isFinite(basePrice) || basePrice <= 0) {
-    throw Object.assign(new Error("Invalid product price"), { status: 422 });
+  const rawDbPrice = Number(product.price);
+  const rawPricingType =
+    typeof product.pricing_type === "string"
+      ? product.pricing_type.trim().toLowerCase()
+      : null;
+
+  const pricingType: "fixed" | "pay_what_you_want" | "free" =
+    rawPricingType === "pay_what_you_want"
+      ? "pay_what_you_want"
+      : rawPricingType === "free"
+        ? "free"
+        : rawPricingType === "fixed"
+          ? "fixed"
+          : Number.isFinite(rawDbPrice) && rawDbPrice <= 0
+            ? "free"
+            : "fixed";
+
+  if (pricingType === "free") {
+    throw Object.assign(
+      new Error("This product is free. Use the free download button instead."),
+      { status: 400 }
+    );
   }
 
-  const rawDiscount = Number(product.discount ?? 0);
+  const suggestedPrice =
+    product.suggested_price != null && Number.isFinite(Number(product.suggested_price))
+      ? Math.round(Number(product.suggested_price) * 100) / 100
+      : null;
+
+  if (pricingType === "pay_what_you_want") {
+    const minPrice =
+      Number.isFinite(rawDbPrice) && rawDbPrice >= 0
+        ? Math.round(rawDbPrice * 100) / 100
+        : 0;
+
+    if (couponCode && couponCode.trim()) {
+      throw Object.assign(
+        new Error("Coupon codes apply to fixed-price products only."),
+        { status: 400 }
+      );
+    }
+
+    const candidateRaw =
+      customAmount !== undefined && customAmount !== null
+        ? Number(customAmount)
+        : suggestedPrice !== null && suggestedPrice > 0
+          ? suggestedPrice
+          : minPrice;
+
+    if (!Number.isFinite(candidateRaw)) {
+      throw Object.assign(new Error("Enter a valid amount to continue."), {
+        status: 400,
+      });
+    }
+
+    const chosenAmount = Math.round(candidateRaw * 100) / 100;
+
+    if (chosenAmount < minPrice) {
+      throw Object.assign(
+        new Error(`Minimum amount for this product is ₹${minPrice}.`),
+        { status: 400 }
+      );
+    }
+
+    if (chosenAmount > 100000) {
+      throw Object.assign(
+        new Error("Amount cannot exceed ₹1,00,000."),
+        { status: 400 }
+      );
+    }
+
+    if (chosenAmount <= 0) {
+      throw Object.assign(
+        new Error("Use Get for Free to claim this product for ₹0."),
+        { status: 400 }
+      );
+    }
+
+    return {
+      product: {
+        id: product.id,
+        seller_id: product.seller_id,
+        title: product.title,
+        price: minPrice,
+        discount: 0,
+        pricing_type: "pay_what_you_want",
+        suggested_price: suggestedPrice,
+      },
+      pricingType: "pay_what_you_want",
+      minPrice,
+      suggestedPrice,
+      basePrice: chosenAmount,
+      productDiscountPct: 0,
+      priceAfterProductDiscount: chosenAmount,
+      couponApplied: null,
+      discountAmount: 0,
+      finalAmount: chosenAmount,
+    };
+  }
+
+  // Fixed pricing — strictly ignore any customAmount supplied by browser
+  if (!Number.isFinite(rawDbPrice) || rawDbPrice <= 0) {
+    throw Object.assign(
+      new Error("This product is free. Use the free download button instead."),
+      { status: 400 }
+    );
+  }
+
+  const basePrice = rawDbPrice;
+
+  const rawDiscount =
+    product.discount_percent != null && Number(product.discount_percent) > 0
+      ? Number(product.discount_percent)
+      : Number(product.discount ?? 0);
   const productDiscountPct =
     Number.isFinite(rawDiscount) && rawDiscount > 0 && rawDiscount <= 100
       ? rawDiscount
@@ -140,7 +252,12 @@ export async function computeCheckoutPricing(
       title: product.title,
       price: roundedBase,
       discount: productDiscountPct,
+      pricing_type: "fixed",
+      suggested_price: null,
     },
+    pricingType: "fixed",
+    minPrice: roundedBase,
+    suggestedPrice: null,
     basePrice: roundedBase,
     productDiscountPct,
     priceAfterProductDiscount: roundedAfterProduct,

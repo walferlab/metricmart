@@ -2,8 +2,8 @@ import OrdersHistory from "@/modules/orders/OrdersHistory";
 import type { Metadata } from "next";
 
 export const metadata: Metadata = {
-  title: "Your Orders | Metricmart",
-  description: "View your verified orders, Order IDs, and download digital products.",
+  title: "Your orders",
+  description: "View your recent purchases, payment status, and downloads.",
 };
 
 export default function OrdersPage() {

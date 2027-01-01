@@ -287,7 +287,7 @@ function DownloadModalInner({
               onClick={handleDownload}
               disabled={downloading || infoLoading}
               className="
-                w-full py-3.5 rounded-xl text-sm font-semibold font-general
+                w-full py-3.5 rounded-full text-sm font-medium
                 bg-blue-500 text-white
                 hover:bg-blue-600 active:scale-[0.98]
                 disabled:opacity-60 disabled:cursor-not-allowed

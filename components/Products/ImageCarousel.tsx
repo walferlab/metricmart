@@ -2,39 +2,38 @@
 
 import Image from "next/image";
 import { useState } from "react";
+import { PackageIcon } from "@hugeicons/core-free-icons";
+import { HugeiconsIcon } from "@hugeicons/react";
 import { getOptimizedImageUrl } from "@/lib/products/images";
 
 const ImageCarousel = ({ images = [] }: { images?: string[] }) => {
   const [selectedIndex, setSelectedIndex] = useState(0);
-
   const safeImages = Array.isArray(images) ? images : [];
 
   if (safeImages.length === 0) {
     return (
-      <div className="flex flex-col gap-4 p-2">
-        <div className="w-full sm:w-sm aspect-square border border-gray-400 rounded-lg bg-gray-300 flex items-center justify-center">
-          <span className="text-gray-500 font-general font-medium">No Image</span>
-        </div>
+      <div className="w-full aspect-square rounded-3xl bg-surface-secondary border border-black/[0.06] flex items-center justify-center text-ink-muted">
+        <HugeiconsIcon icon={PackageIcon} size={40} strokeWidth={1.5} />
       </div>
     );
   }
 
   const activeUrl =
     getOptimizedImageUrl(safeImages[selectedIndex], {
-      width: 900,
-      height: 900,
-      quality: 80,
+      width: 1000,
+      height: 1000,
+      quality: 85,
       resize: "cover",
     }) ?? safeImages[selectedIndex];
 
   return (
-    <div className="flex flex-col gap-4 p-2">
-      <div className="w-full sm:w-sm aspect-square border border-gray-400 rounded-2xl bg-gray-200 overflow-hidden relative">
+    <div className="flex flex-col gap-3">
+      <div className="w-full aspect-square rounded-3xl bg-surface-secondary border border-black/[0.06] overflow-hidden relative">
         <Image
           src={activeUrl}
           alt="Product preview"
-          width={900}
-          height={900}
+          width={1000}
+          height={1000}
           unoptimized
           priority
           decoding="async"
@@ -42,42 +41,46 @@ const ImageCarousel = ({ images = [] }: { images?: string[] }) => {
         />
       </div>
 
-      {/* Thumbnails row always visible under main image; scrollbar hidden */}
-      <div className="flex flex-row gap-2 items-center overflow-x-auto scrollbar-none max-w-full">
-        {safeImages.map((imgUrl, index) => {
-          const thumbUrl =
-            getOptimizedImageUrl(imgUrl, {
-              width: 160,
-              height: 160,
-              quality: 70,
-              resize: "cover",
-            }) ?? imgUrl;
+      {safeImages.length > 1 && (
+        <div className="flex flex-row gap-3 items-center overflow-x-auto scrollbar-none p-2 -m-2">
+          {safeImages.map((imgUrl, index) => {
+            const thumbUrl =
+              getOptimizedImageUrl(imgUrl, {
+                width: 160,
+                height: 160,
+                quality: 75,
+                resize: "cover",
+              }) ?? imgUrl;
+            const isActive = selectedIndex === index;
 
-          return (
-            <button
-              type="button"
-              key={`${imgUrl}-${index}`}
-              onClick={() => setSelectedIndex(index)}
-              className={`flex max-w-20 w-20 rounded-lg aspect-square border-2 cursor-pointer overflow-hidden shrink-0 ${
-                selectedIndex === index
-                  ? "border-blue-400"
-                  : "border-gray-300 bg-gray-200"
-              }`}
-            >
-              <Image
-                src={thumbUrl}
-                alt={`Thumbnail ${index + 1}`}
-                width={160}
-                height={160}
-                unoptimized
-                loading="lazy"
-                decoding="async"
-                className="w-full h-full object-cover"
-              />
-            </button>
-          );
-        })}
-      </div>
+            return (
+              <button
+                type="button"
+                key={`${imgUrl}-${index}`}
+                onClick={() => setSelectedIndex(index)}
+                aria-label={`View image ${index + 1}`}
+                aria-pressed={isActive}
+                className={`w-16 h-16 sm:w-[72px] sm:h-[72px] rounded-2xl overflow-hidden shrink-0 cursor-pointer transition-colors bg-surface-secondary border-2 ${
+                  isActive
+                    ? "border-[#1D1D1F] opacity-100"
+                    : "border-black/[0.08] opacity-70 hover:opacity-100"
+                }`}
+              >
+                <Image
+                  src={thumbUrl}
+                  alt={`Preview ${index + 1}`}
+                  width={160}
+                  height={160}
+                  unoptimized
+                  loading="lazy"
+                  decoding="async"
+                  className="w-full h-full object-cover"
+                />
+              </button>
+            );
+          })}
+        </div>
+      )}
     </div>
   );
 };

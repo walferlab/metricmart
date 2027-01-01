@@ -4,12 +4,13 @@ import { useCallback, useEffect, useMemo, useRef, Suspense } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { HugeiconsIcon } from "@hugeicons/react";
-import { AiSearch02Icon } from "@hugeicons/core-free-icons";
+import { AiSearch02Icon, Cancel01Icon } from "@hugeicons/core-free-icons";
 import ProductCard from "@/components/UI/ProductCard";
 import ProductCardSkeleton from "@/components/UI/ProductCardSkeleton";
 import Filters from "@/modules/features/Filters";
 import { useProductSearchInfinite } from "@/lib/products/hooks";
 import { SEARCH_PAGE_SIZE } from "@/lib/products/queries";
+import { useProductStorefrontMeta } from "@/lib/storefronts/hooks";
 import {
   trackButtonClick,
   trackSearch,
@@ -23,7 +24,8 @@ function normalizeSearchSort(raw: string | null): SearchSortOption {
     raw === "newest" ||
     raw === "price_asc" ||
     raw === "price_desc" ||
-    raw === "popular"
+    raw === "popular" ||
+    raw === "rating"
   ) {
     return raw;
   }
@@ -35,7 +37,6 @@ function SearchFeedContent() {
   const pathname = usePathname();
   const searchParams = useSearchParams();
 
-  // Single source of truth: query comes directly from URL (?q=), driven by Navbar search
   const urlQuery = (searchParams.get("q") || "").trim();
   const urlCategory = searchParams.get("category") || null;
   const urlSort = normalizeSearchSort(searchParams.get("sort"));
@@ -84,10 +85,26 @@ function SearchFeedContent() {
     limit: SEARCH_PAGE_SIZE,
   });
 
-  const products = useMemo(
+  const rawProducts = useMemo(
     () => data?.pages.flatMap((page) => page.items) ?? [],
     [data]
   );
+
+  const productIds = useMemo(() => rawProducts.map((p) => p.id), [rawProducts]);
+  const { data: storefrontMeta } = useProductStorefrontMeta(productIds);
+
+  const products = useMemo(() => {
+    if (urlSort !== "rating" || !storefrontMeta) return rawProducts;
+    return [...rawProducts].sort((a, b) => {
+      const rA = storefrontMeta[a.id]?.avg_rating ?? 0;
+      const rB = storefrontMeta[b.id]?.avg_rating ?? 0;
+      if (rB !== rA) return rB - rA;
+      return (
+        (storefrontMeta[b.id]?.review_count ?? 0) -
+        (storefrontMeta[a.id]?.review_count ?? 0)
+      );
+    });
+  }, [rawProducts, storefrontMeta, urlSort]);
 
   const lastTrackedSearchRef = useRef<string>("");
 
@@ -145,24 +162,35 @@ function SearchFeedContent() {
   }, [updateUrlParams]);
 
   return (
-    <div className="w-full flex flex-col gap-5 p-4 sm:p-0">
-      <div className="flex flex-row items-center justify-between gap-2 pb-3 border-b border-gray-200 min-w-0">
-        {urlQuery ? (
+    <div className="w-full flex flex-col gap-5 px-4 sm:px-6 pb-8">
+      <div
+        className={`flex flex-row items-center gap-2 min-w-0 ${
+          urlQuery || urlCategory ? "justify-between" : "justify-end"
+        }`}
+      >
+        {(urlQuery || urlCategory) && (
           <div className="flex items-center gap-2 min-w-0 flex-1">
-            <h1 className="text-base sm:text-xl font-general font-bold tracking-tight text-gray-900 truncate">
-              Results for{" "}
-              <span className="text-blue-600">&ldquo;{urlQuery}&rdquo;</span>
-            </h1>
-            {isFetching && !isLoading && !isFetchingNextPage && (
-              <span className="text-xs font-general font-medium text-gray-400 shrink-0 hidden sm:inline">
-                Updating...
-              </span>
+            {urlQuery && (
+              <p className="text-sm sm:text-base font-semibold tracking-[-0.02em] text-ink-primary truncate">
+                Results for &ldquo;{urlQuery}&rdquo;
+              </p>
+            )}
+            {urlCategory && (
+              <button
+                type="button"
+                onClick={() => updateUrlParams({ category: null })}
+                aria-label={`Remove ${urlCategory} filter`}
+                className="inline-flex items-center gap-1 h-8 px-3 rounded-full bg-ink-primary text-white text-xs font-medium cursor-pointer shrink-0"
+              >
+                <span className="truncate max-w-[120px]">{urlCategory}</span>
+                <HugeiconsIcon
+                  icon={Cancel01Icon}
+                  size={12}
+                  strokeWidth={1.6}
+                />
+              </button>
             )}
           </div>
-        ) : (
-          <h1 className="text-base sm:text-xl font-general font-bold tracking-tight text-gray-900 truncate min-w-0 flex-1">
-            Search Products
-          </h1>
         )}
 
         <Filters
@@ -187,49 +215,63 @@ function SearchFeedContent() {
       </div>
 
       {!urlQuery ? (
-        <div className="text-center py-16 text-gray-500 font-general font-medium flex flex-col items-center gap-3">
-          <HugeiconsIcon icon={AiSearch02Icon} size={28} />
-          <p className="text-sm">
-            Use the search bar above to search templates, courses, notes, and guides.
+        <div className="py-20 px-4 text-center text-ink-secondary flex flex-col items-center gap-3">
+          <HugeiconsIcon
+            icon={AiSearch02Icon}
+            size={42}
+            strokeWidth={1.5}
+            className="w-10 h-10 text-[#0071E3]"
+          />
+          <p className="text-sm font-medium max-w-sm">
+            Use the search bar above to find templates, courses, and guides.
           </p>
           <Link
             href="/discover"
-            className="px-4 py-2 rounded-lg text-xs font-general font-semibold bg-neutral-900 text-white hover:bg-neutral-800 transition-colors"
+            className="h-10 px-6 rounded-full text-sm font-semibold inline-flex items-center bg-apple-blue text-white hover:bg-apple-blue-hover transition-colors"
           >
-            Browse all products
+            Browse products
           </Link>
         </div>
       ) : isError ? (
         <div className="flex flex-col items-center justify-center py-16 gap-3 text-center">
-          <p className="text-sm font-general font-medium text-red-600">
-            Search is temporarily unavailable. Please try again.
+          <p className="text-sm font-medium text-apple-red">
+            Search is temporarily unavailable.
           </p>
           <button
             type="button"
             onClick={() => refetch()}
-            className="px-4 py-2 rounded-lg text-xs font-general font-semibold bg-neutral-900 text-white hover:bg-neutral-800 cursor-pointer"
+            className="h-10 px-5 rounded-full text-sm font-medium bg-apple-blue text-white hover:bg-apple-blue-hover cursor-pointer transition-colors"
           >
-            Retry Search
+            Try again
           </button>
         </div>
       ) : (
         <>
-          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-2.5 sm:gap-3">
-            {products.map((product, index) => (
-              <ProductCard
-                key={product.id}
-                id={product.id}
-                title={product.title}
-                price={product.price}
-                discount={product.discount}
-                category={product.category}
-                image={product.thumbnail_url}
-                listId="search_results"
-                listName={urlQuery ? `Search: ${urlQuery}` : "Search"}
-                index={index}
-                priority={index < 5}
-              />
-            ))}
+          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-4 sm:gap-5">
+            {products.map((product, index) => {
+              const meta = storefrontMeta?.[product.id];
+              return (
+                <ProductCard
+                  key={product.id}
+                  id={product.id}
+                  title={product.title}
+                  price={product.price}
+                  discount={meta?.discount_percent || product.discount}
+                  pricingType={meta?.pricing_type ?? product.pricing_type}
+                  suggestedPrice={meta?.suggested_price ?? product.suggested_price}
+                  avgRating={meta?.avg_rating ?? product.avg_rating}
+                  reviewCount={meta?.review_count ?? product.review_count}
+                  category={product.category}
+                  image={product.thumbnail_url}
+                  storeName={meta?.store_name ?? product.store_name}
+                  storeHandle={meta?.store_handle ?? product.store_handle}
+                  listId="search_results"
+                  listName={urlQuery ? `Search: ${urlQuery}` : "Search"}
+                  index={index}
+                  priority={index < 5}
+                />
+              );
+            })}
 
             {(isLoading || isFetchingNextPage) &&
               Array.from({ length: isLoading ? 10 : 5 }).map((_, i) => (
@@ -238,23 +280,24 @@ function SearchFeedContent() {
           </div>
 
           {!isLoading && !isFetching && products.length === 0 && (
-            <div className="text-center py-16 text-gray-600 font-general font-medium flex flex-col items-center gap-3">
-              <HugeiconsIcon icon={AiSearch02Icon} size={28} />
-              <p>No results found for &ldquo;{urlQuery}&rdquo;</p>
+            <div className="py-20 px-4 text-center text-ink-secondary flex flex-col items-center gap-3">
+              <p className="text-sm font-medium text-ink-primary">
+                No results for &ldquo;{urlQuery}&rdquo;
+              </p>
               {urlCategory && (
                 <button
                   type="button"
                   onClick={handleClearFilters}
-                  className="px-4 py-2 rounded-lg text-xs font-general font-semibold bg-gray-100 hover:bg-gray-200 text-gray-800 cursor-pointer"
+                  className="h-10 px-5 rounded-full text-sm font-medium bg-ink-primary text-white hover:bg-[#333336] cursor-pointer transition-colors"
                 >
-                  Clear active filters
+                  Clear filter
                 </button>
               )}
             </div>
           )}
 
           {hasNextPage && !isFetchingNextPage && (
-            <div className="flex justify-center pt-2">
+            <div className="flex justify-center pt-4">
               <button
                 type="button"
                 onClick={() => {
@@ -264,9 +307,9 @@ function SearchFeedContent() {
                   });
                   fetchNextPage();
                 }}
-                className="px-5 py-2 rounded-xl text-sm font-general font-medium bg-gray-100 hover:bg-gray-200 text-gray-800 transition-colors cursor-pointer"
+                className="h-10 px-6 rounded-full text-sm font-medium bg-surface-secondary hover:bg-[#EAEAEF] text-ink-primary transition-colors cursor-pointer"
               >
-                Load more results
+                Load more
               </button>
             </div>
           )}
@@ -282,8 +325,8 @@ export default function SearchProductFeed() {
   return (
     <Suspense
       fallback={
-        <div className="w-full p-4 sm:p-0">
-          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-2.5 sm:gap-3">
+        <div className="w-full px-4 sm:px-6">
+          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-4 sm:gap-5">
             {Array.from({ length: 10 }).map((_, i) => (
               <ProductCardSkeleton key={`fallback-${i}`} />
             ))}

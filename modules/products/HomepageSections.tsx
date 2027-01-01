@@ -1,7 +1,5 @@
 "use client";
 
-import { Fire02Icon } from "@hugeicons/core-free-icons";
-import { HugeiconsIcon } from "@hugeicons/react";
 import { useHomepageSections } from "@/lib/products/hooks";
 import type { HomepageSection } from "@/lib/products/types";
 import ProductSection, { ProductSectionSkeleton } from "./ProductSection";
@@ -9,14 +7,14 @@ import ProductSection, { ProductSectionSkeleton } from "./ProductSection";
 export function HomepageSectionsSkeleton() {
   return (
     <div className="w-full">
-      <ProductSectionSkeleton count={5} />
+      <ProductSectionSkeleton count={4} columns={4} />
     </div>
   );
 }
 
 export default function HomepageSections({
   initialSections,
-  limit = 10,
+  limit = 8,
   maxCategories = 0,
 }: {
   initialSections?: HomepageSection[];
@@ -41,14 +39,15 @@ export default function HomepageSections({
   return (
     <div className="w-full">
       <ProductSection
-        title={topSection.section_title}
-        icon={<HugeiconsIcon icon={Fire02Icon} size={20} strokeWidth={2} />}
+        title="Trending Products"
         category={topSection.category}
         sortBy={topSection.sort_by}
         limit={limit}
-        destinationHref={topSection.destination_href}
+        destinationHref="/discover"
         initialProducts={topSection.products}
         prioritizeFirstImages
+        columns={4}
+        showViewAllArrow
       />
     </div>
   );

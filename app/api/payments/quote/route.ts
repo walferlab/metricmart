@@ -8,9 +8,10 @@ import { computeCheckoutPricing } from "@/lib/payments/cashfree";
  */
 export async function POST(req: Request) {
   try {
-    const { productId, couponCode } = (await req.json()) as {
+    const { productId, couponCode, customAmount } = (await req.json()) as {
       productId?: string;
       couponCode?: string;
+      customAmount?: number | null;
     };
 
     if (!productId || typeof productId !== "string") {
@@ -20,13 +21,32 @@ export async function POST(req: Request) {
       );
     }
 
+    if (
+      customAmount !== undefined &&
+      customAmount !== null &&
+      (typeof customAmount !== "number" || !Number.isFinite(customAmount))
+    ) {
+      return NextResponse.json(
+        { error: "Enter a valid amount." },
+        { status: 400 }
+      );
+    }
+
     const admin = createAdminClient();
-    const pricing = await computeCheckoutPricing(admin, productId, couponCode);
+    const pricing = await computeCheckoutPricing(
+      admin,
+      productId,
+      couponCode,
+      customAmount
+    );
 
     return NextResponse.json({
       amount: pricing.finalAmount,
       currency: "INR",
       productTitle: pricing.product.title,
+      pricingType: pricing.pricingType,
+      minPrice: pricing.minPrice,
+      suggestedPrice: pricing.suggestedPrice,
       basePrice: pricing.basePrice,
       productDiscount:
         pricing.productDiscountPct > 0 ? pricing.productDiscountPct : null,
