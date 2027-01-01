@@ -18,26 +18,33 @@ const plusJakartaSans = Plus_Jakarta_Sans({
 });
 
 export const metadata: Metadata = {
+  metadataBase: new URL("https://metricmart.in"),
   title: {
-    default: "Metricmart — Digital products marketplace",
+    default: "Digital Products Marketplace | Metricmart",
     template: "%s | Metricmart",
   },
   description:
-    "Discover and download curated templates, courses, guides, and creator packs with instant delivery.",
+    "Discover and download verified digital templates, online courses, study guides, UI kits, and creator toolkits with instant UPI checkout and automated delivery on Metricmart.",
   keywords: [
-    "digital products marketplace",
-    "buy templates online",
-    "sell digital downloads",
-    "creator store",
+    "Metricmart",
+    "digital products marketplace India",
+    "buy digital templates",
+    "sell digital downloads online",
+    "creator storefront",
     "instant digital download",
+    "online courses and study guides",
+    "UPI digital checkout",
+    "Instagram DM sales automation",
   ],
+  applicationName: "Metricmart",
+  category: "Digital Commerce",
   alternates: {
     canonical: "https://metricmart.in",
   },
   openGraph: {
-    title: "Metricmart — Digital products marketplace",
+    title: "Digital Products Marketplace | Metricmart",
     description:
-      "Discover and download curated templates, courses, guides, and creator packs with instant delivery.",
+      "Purchase templates, guides, and courses with instant delivery, or launch your own digital storefront with automated Instagram DM sales.",
     url: "https://metricmart.in",
     siteName: "Metricmart",
     images: [
@@ -45,7 +52,7 @@ export const metadata: Metadata = {
         url: "https://metricmart.in/LOGO_MAIN.png",
         width: 1200,
         height: 630,
-        alt: "Metricmart marketplace",
+        alt: "Metricmart digital products marketplace",
       },
     ],
     locale: "en_IN",
@@ -53,9 +60,9 @@ export const metadata: Metadata = {
   },
   twitter: {
     card: "summary_large_image",
-    title: "Metricmart — Digital products marketplace",
+    title: "Digital Products Marketplace | Metricmart",
     description:
-      "Discover and download curated templates, courses, guides, and creator packs with instant delivery.",
+      "Purchase creator-made templates, guides, and courses with instant delivery, or sell directly from your storefront.",
     images: ["https://metricmart.in/LOGO_MAIN.png"],
   },
   robots: {
@@ -116,9 +123,47 @@ export default function RootLayout({
     })();
   `;
 
+  const organizationSchema = {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "Organization",
+        name: "Metricmart",
+        url: "https://metricmart.in",
+        logo: "https://metricmart.in/LOGO_MAIN.png",
+        parentOrganization: {
+          "@type": "Organization",
+          name: "WalferLab",
+          url: "https://walferlab.com",
+        },
+        contactPoint: {
+          "@type": "ContactPoint",
+          contactType: "customer support",
+          email: "support@metricmart.in",
+        },
+      },
+      {
+        "@type": "WebSite",
+        name: "Metricmart",
+        url: "https://metricmart.in",
+        potentialAction: {
+          "@type": "SearchAction",
+          target: "https://metricmart.in/search?q={search_term_string}",
+          "query-input": "required name=search_term_string",
+        },
+      },
+    ],
+  };
+
   return (
     <html lang="en" className={plusJakartaSans.variable}>
       <body className="w-full flex flex-col min-h-screen bg-surface text-ink-primary">
+        <script
+          type="application/ld+json"
+          dangerouslySetInnerHTML={{
+            __html: JSON.stringify(organizationSchema).replace(/</g, "\\u003c"),
+          }}
+        />
         {isGaEnabled && (
           <>
             <Script id="mm-ga-consent-init" strategy="beforeInteractive">

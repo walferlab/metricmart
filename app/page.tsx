@@ -2,7 +2,6 @@ import { Suspense } from "react";
 import { Metadata } from "next";
 import CategoriesTags from "@/modules/features/CategoriesTags";
 import CreatorBanner from "@/modules/features/CreatorBanner";
-import FeatureBento from "@/modules/features/FeatureBento";
 import MarketplaceBanner from "@/modules/features/MarketplaceBanner";
 import MotionReveal from "@/components/UI/MotionReveal";
 import HomepageSections, {
@@ -16,7 +15,14 @@ import {
 export const revalidate = 300;
 
 export const metadata: Metadata = {
-  title: "Digital templates, courses and guides",
+  title: {
+    absolute: "Digital Products Marketplace | Metricmart",
+  },
+  description:
+    "Explore verified templates, courses, study notes, and creator packs on Metricmart. Instant UPI checkout, saved downloads, and automated Instagram DM storefronts.",
+  alternates: {
+    canonical: "https://metricmart.in",
+  },
 };
 
 async function CategoriesLoader() {
@@ -49,27 +55,33 @@ async function HomepageSectionsLoader() {
 export default function Home() {
   return (
     <main className="w-full flex flex-col">
-      {/* 1. Editorial Hero + Coded 3-Panel Visual Stage */}
+      {/* 1. Hero + 3 Custom Mockup Visual Cards */}
       <MarketplaceBanner />
 
-      {/* 2. Live Marketplace Preview, Categories, Bento & Creator Closing Callout */}
-      <div className="max-w-6xl mx-auto w-full px-4 sm:px-6 pt-16 sm:pt-20 pb-2 flex flex-col gap-16 sm:gap-20">
-        <MotionReveal>
-          <Suspense fallback={<HomepageSectionsSkeleton />}>
-            <HomepageSectionsLoader />
-          </Suspense>
-        </MotionReveal>
+      {/* 2. Trending Products (live catalog on crisp white) */}
+      <section className="w-full bg-white py-16 sm:py-20">
+        <div className="max-w-6xl mx-auto w-full px-4 sm:px-6">
+          <MotionReveal>
+            <Suspense fallback={<HomepageSectionsSkeleton />}>
+              <HomepageSectionsLoader />
+            </Suspense>
+          </MotionReveal>
+        </div>
+      </section>
 
-        <MotionReveal delayMs={60}>
-          <Suspense fallback={<CategoriesTags />}>
-            <CategoriesLoader />
-          </Suspense>
-        </MotionReveal>
+      {/* 3. Browse by Category (subtle #F8FAFC band with pure white rounded-2xl tiles) */}
+      <section className="w-full bg-[#F8FAFC] border-y border-black/[0.06] py-16 sm:py-20">
+        <div className="max-w-6xl mx-auto w-full px-4 sm:px-6">
+          <MotionReveal delayMs={60}>
+            <Suspense fallback={<CategoriesTags />}>
+              <CategoriesLoader />
+            </Suspense>
+          </MotionReveal>
+        </div>
+      </section>
 
-        <MotionReveal delayMs={80}>
-          <FeatureBento />
-        </MotionReveal>
-
+      {/* 4. Compact Dark Creator Banner */}
+      <div className="w-full bg-white px-4 sm:px-6 pt-16 sm:pt-20 pb-2">
         <MotionReveal delayMs={80}>
           <CreatorBanner />
         </MotionReveal>

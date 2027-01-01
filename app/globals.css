@@ -1,18 +1,18 @@
 @import "tailwindcss";
 
 @theme inline {
-  --color-ink-primary: #1d1d1f;
-  --color-ink-body: #424245;
-  --color-ink-secondary: #6e6e73;
-  --color-ink-muted: #86868b;
+  --color-ink-primary: #0a0d14;
+  --color-ink-body: #3a3d45;
+  --color-ink-secondary: #64748b;
+  --color-ink-muted: #64748b;
   --color-surface: #ffffff;
   --color-surface-secondary: #f5f5f7;
   --color-surface-elevated: #fbfbfd;
   --color-border-hairline: rgba(0, 0, 0, 0.08);
   --color-apple-blue: #0071e3;
   --color-apple-blue-hover: #0077ed;
-  --color-apple-green: #1d7a3a;
-  --color-apple-green-soft: #eaf6ed;
+  --color-apple-green: #059669;
+  --color-apple-green-soft: #ecfdf5;
   --color-apple-red: #b3261e;
   --color-apple-red-soft: #fce8e6;
   --color-apple-amber: #9a5b00;
@@ -24,10 +24,10 @@
 }
 
 :root {
-  --color-ink-primary: #1d1d1f;
-  --color-ink-body: #424245;
-  --color-ink-secondary: #6e6e73;
-  --color-ink-muted: #86868b;
+  --color-ink-primary: #0a0d14;
+  --color-ink-body: #3a3d45;
+  --color-ink-secondary: #64748b;
+  --color-ink-muted: #64748b;
   --color-surface: #ffffff;
   --color-surface-secondary: #f5f5f7;
   --color-surface-elevated: #fbfbfd;

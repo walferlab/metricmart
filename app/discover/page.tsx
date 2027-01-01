@@ -2,8 +2,12 @@ import MainProductFeed from "@/modules/products/FeedProducts";
 import { Metadata } from "next";
 
 export const metadata: Metadata = {
-  title: "Discover products",
-  description: "Browse digital templates, courses, notes, and guides on Metricmart.",
+  title: "Discover Digital Products, Templates & Courses",
+  description:
+    "Browse verified digital templates, Notion systems, online courses, study guides, and creator toolkits with instant download on Metricmart.",
+  alternates: {
+    canonical: "https://metricmart.in/discover",
+  },
 };
 
 export default function DiscoverPage() {

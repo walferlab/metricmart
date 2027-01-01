@@ -77,9 +77,49 @@ export default async function ProductPage({
   }
 
   const canonicalUrl = buildCanonicalProductUrl(product.id);
+  const productJsonLd = {
+    "@context": "https://schema.org",
+    "@type": "Product",
+    name: product.title,
+    description:
+      product.description ||
+      `Download ${product.title} with instant access on Metricmart.`,
+    ...(product.image_urls.length > 0 ? { image: product.image_urls } : {}),
+    ...(product.category ? { category: product.category } : {}),
+    url: canonicalUrl,
+    brand: {
+      "@type": "Brand",
+      name: product.store_name || "Metricmart",
+    },
+    offers: {
+      "@type": "Offer",
+      url: canonicalUrl,
+      priceCurrency: "INR",
+      price: product.price,
+      availability: "https://schema.org/InStock",
+    },
+    ...(product.avg_rating !== null &&
+    product.avg_rating !== undefined &&
+    product.review_count &&
+    product.review_count > 0
+      ? {
+          aggregateRating: {
+            "@type": "AggregateRating",
+            ratingValue: product.avg_rating,
+            reviewCount: product.review_count,
+          },
+        }
+      : {}),
+  };
 
   return (
     <main className="w-full px-4 sm:px-6 py-4 sm:py-6 flex flex-col items-center gap-10">
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{
+          __html: JSON.stringify(productJsonLd).replace(/</g, "\\u003c"),
+        }}
+      />
       <ProductViewTracker
         productId={product.id}
         title={product.title}

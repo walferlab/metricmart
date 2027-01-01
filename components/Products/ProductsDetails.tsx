@@ -663,22 +663,33 @@ const ProductDetails = ({
             />
           </Suspense>
 
-          <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-xs font-medium text-ink-secondary pt-0.5">
-            <span className="inline-flex items-center gap-1.5">
-              <HugeiconsIcon icon={FlashIcon} size={14} strokeWidth={1.6} />
-              Instant Download
+          <div className="flex flex-nowrap items-center justify-between sm:justify-start gap-2 sm:gap-5 text-[11px] sm:text-xs font-medium text-[#6E6E73] pt-0.5">
+            <span className="inline-flex items-center gap-1 sm:gap-1.5 whitespace-nowrap shrink-0">
+              <HugeiconsIcon
+                icon={FlashIcon}
+                size={14}
+                strokeWidth={1.7}
+                className="text-[#86868B] shrink-0"
+              />
+              Instant
             </span>
-            <span className="inline-flex items-center gap-1.5">
-              <HugeiconsIcon icon={Shield01Icon} size={14} strokeWidth={1.6} />
-              Secure Checkout
+            <span className="inline-flex items-center gap-1 sm:gap-1.5 whitespace-nowrap shrink-0">
+              <HugeiconsIcon
+                icon={Shield01Icon}
+                size={14}
+                strokeWidth={1.7}
+                className="text-[#86868B] shrink-0"
+              />
+              Secure
             </span>
-            <span className="inline-flex items-center gap-1.5">
+            <span className="inline-flex items-center gap-1 sm:gap-1.5 whitespace-nowrap shrink-0">
               <HugeiconsIcon
                 icon={CheckmarkBadge01Icon}
                 size={14}
-                strokeWidth={1.6}
+                strokeWidth={1.7}
+                className="text-[#86868B] shrink-0"
               />
-              Verified File
+              Verified
             </span>
           </div>
         </div>

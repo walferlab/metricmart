@@ -105,7 +105,7 @@ const ProductCard = memo(function ProductCard({
         onClick={handleSelect}
         className="flex flex-col h-full min-w-0"
       >
-        <div className="aspect-square w-full overflow-hidden rounded-2xl bg-[#F5F5F7] border border-black/[0.06] flex items-center justify-center relative">
+        <div className="aspect-square w-full overflow-hidden rounded-2xl bg-[#F8FAFC] border border-black/[0.07] flex items-center justify-center relative">
           {imgError || !optimizedImage ? (
             <div className="text-ink-muted flex items-center justify-center">
               <HugeiconsIcon icon={PackageIcon} size={28} strokeWidth={1.5} />
@@ -128,19 +128,19 @@ const ProductCard = memo(function ProductCard({
         </div>
 
         <div className="pt-3.5 px-0.5 flex flex-col flex-1 min-w-0">
-          <h3 className="text-[15px] font-semibold leading-snug text-[#1D1D1F] line-clamp-2 group-hover:text-[#0071E3] transition-colors">
+          <h3 className="text-[15px] font-semibold leading-snug text-[#0A0D14] line-clamp-2 group-hover:text-[#0071E3] transition-colors">
             {title}
           </h3>
 
           {(displayStoreName || hasRating) && (
             <div className="flex items-center gap-2 mt-1 min-w-0">
               {displayStoreName && (
-                <span className="text-xs font-medium text-[#6E6E73] truncate">
+                <span className="text-xs font-medium text-[#64748B] truncate">
                   {displayStoreName}
                 </span>
               )}
               {hasRating && (
-                <span className="inline-flex items-center gap-0.5 text-xs font-semibold text-[#1D1D1F] tabular-nums shrink-0">
+                <span className="inline-flex items-center gap-0.5 text-xs font-semibold text-[#0A0D14] tabular-nums shrink-0">
                   <HugeiconsIcon
                     icon={StarIcon}
                     size={12}
@@ -170,13 +170,13 @@ const ProductCard = memo(function ProductCard({
                   </span>
                 )
               ) : (
-                <span className="text-[15px] font-semibold text-[#1D1D1F] tabular-nums">
+                <span className="text-[15px] font-semibold text-[#0A0D14] tabular-nums">
                   ₹{price}
                 </span>
               )}
 
               {discountLabel && (
-                <span className="text-[11px] font-semibold text-[#1D7A3A] bg-[#EAF6ED] px-2 py-0.5 rounded-full whitespace-nowrap">
+                <span className="text-[11px] font-semibold text-[#059669] bg-[#ECFDF5] px-2 py-0.5 rounded-full whitespace-nowrap">
                   {discountLabel}
                 </span>
               )}

@@ -235,7 +235,7 @@ export default function ProductReviews({
             <div className="flex flex-col gap-1">
               <div className="flex items-baseline gap-1.5">
                 <span className="text-4xl font-semibold tracking-[-0.03em] text-ink-primary tabular-nums">
-                  {averageRating !== null ? averageRating.toFixed(1) : "—"}
+                  {averageRating !== null ? averageRating.toFixed(1) : "0.0"}
                 </span>
                 <span className="text-sm text-ink-secondary tabular-nums">
                   / 5

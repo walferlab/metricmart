@@ -311,15 +311,15 @@ const Navbar = () => {
 
             <nav
               aria-label="Main navigation"
-              className="flex items-center gap-1 sm:gap-1.5 shrink-0"
+              className="flex items-center gap-1.5 sm:gap-1.5 shrink-0"
             >
               <button
                 type="button"
-                className="md:hidden w-9 h-9 inline-flex items-center justify-center rounded-full hover:bg-surface-secondary text-ink-primary cursor-pointer shrink-0 transition-colors"
+                className="md:hidden w-11 h-11 inline-flex items-center justify-center rounded-full hover:bg-surface-secondary text-[#1D1D1F] cursor-pointer shrink-0 transition-colors"
                 onClick={() => setIsMobileSearchOpen(true)}
                 aria-label="Open search"
               >
-                <HugeiconsIcon icon={Search01Icon} size={19} strokeWidth={1.5} />
+                <HugeiconsIcon icon={Search01Icon} size={22} strokeWidth={1.75} />
               </button>
 
               <Link
@@ -331,15 +331,15 @@ const Navbar = () => {
                     destination: "/discover",
                   })
                 }
-                className="h-9 w-9 md:w-auto md:px-3 inline-flex items-center justify-center rounded-full text-sm font-medium text-[#424245] hover:text-[#1D1D1F] transition-colors shrink-0"
+                className="h-11 w-11 md:h-9 md:w-auto md:px-3 inline-flex items-center justify-center rounded-full text-sm font-medium text-[#424245] hover:text-[#1D1D1F] transition-colors shrink-0"
                 aria-label="Discover products"
                 title="Discover"
               >
                 <HugeiconsIcon
                   icon={DiscoverCircleIcon}
-                  size={18}
-                  strokeWidth={1.6}
-                  className="md:hidden"
+                  size={22}
+                  strokeWidth={1.75}
+                  className="md:hidden text-[#1D1D1F]"
                 />
                 <span className="hidden md:inline">Discover</span>
               </Link>
@@ -353,17 +353,11 @@ const Navbar = () => {
                     destination: "/orders",
                   })
                 }
-                className="h-9 w-9 md:w-auto md:px-3 inline-flex items-center justify-center rounded-full text-sm font-medium text-[#424245] hover:text-[#1D1D1F] transition-colors shrink-0"
+                className="hidden md:inline-flex h-9 px-3 items-center justify-center rounded-full text-sm font-medium text-[#424245] hover:text-[#1D1D1F] transition-colors shrink-0"
                 aria-label="Orders"
                 title="Orders"
               >
-                <HugeiconsIcon
-                  icon={ReceiptDollarIcon}
-                  size={18}
-                  strokeWidth={1.6}
-                  className="md:hidden"
-                />
-                <span className="hidden md:inline">Orders</span>
+                <span>Orders</span>
               </Link>
 
               <Link
@@ -375,17 +369,11 @@ const Navbar = () => {
                     destination: "/help",
                   })
                 }
-                className="h-9 w-9 md:w-auto md:px-3 inline-flex items-center justify-center rounded-full text-sm font-medium text-[#424245] hover:text-[#1D1D1F] transition-colors shrink-0"
+                className="hidden md:inline-flex h-9 px-3 items-center justify-center rounded-full text-sm font-medium text-[#424245] hover:text-[#1D1D1F] transition-colors shrink-0"
                 aria-label="Help"
                 title="Help"
               >
-                <HugeiconsIcon
-                  icon={MessageQuestionIcon}
-                  size={18}
-                  strokeWidth={1.6}
-                  className="md:hidden"
-                />
-                <span className="hidden md:inline">Help</span>
+                <span>Help</span>
               </Link>
 
               <a
@@ -399,12 +387,12 @@ const Navbar = () => {
                 }
                 aria-label="Start Selling on Metricmart"
                 title="Start Selling"
-                className="inline-flex items-center justify-center gap-1.5 h-9 w-9 sm:w-auto sm:px-4 rounded-full bg-ink-primary hover:bg-[#333336] text-white text-sm font-medium transition-colors shrink-0 ml-1"
+                className="inline-flex items-center justify-center gap-1.5 h-11 w-11 sm:h-9 sm:w-auto sm:px-4 rounded-full bg-ink-primary hover:bg-[#333336] text-white text-sm font-semibold transition-colors shrink-0 ml-0.5 sm:ml-1"
               >
                 <HugeiconsIcon
                   icon={Store01Icon}
-                  size={16}
-                  strokeWidth={1.5}
+                  size={20}
+                  strokeWidth={1.75}
                   className="sm:hidden"
                 />
                 <span className="hidden sm:inline whitespace-nowrap">
@@ -413,7 +401,7 @@ const Navbar = () => {
                 <HugeiconsIcon
                   icon={ArrowUpRight01Icon}
                   size={15}
-                  strokeWidth={1.6}
+                  strokeWidth={1.7}
                   className="hidden sm:inline"
                 />
               </a>
@@ -421,6 +409,52 @@ const Navbar = () => {
           </div>
         )}
       </header>
+
+      {/* Mobile-only floating quick-access stack: Orders (dark, above) + Help (light, below) */}
+      <div
+        aria-label="Quick actions"
+        className="md:hidden fixed right-4 bottom-5 z-40 flex flex-col items-end gap-3"
+      >
+        <Link
+          href="/orders"
+          onClick={() =>
+            trackButtonClick({
+              label: "fab_orders",
+              location: "mobile_fab",
+              destination: "/orders",
+            })
+          }
+          aria-label="Orders"
+          title="Orders"
+          className="w-[52px] h-[52px] rounded-full bg-[#1D1D1F] hover:bg-[#333336] active:scale-95 text-white shadow-[0_8px_24px_rgba(0,0,0,0.22)] inline-flex items-center justify-center transition-transform"
+        >
+          <HugeiconsIcon
+            icon={ReceiptDollarIcon}
+            size={23}
+            strokeWidth={1.85}
+          />
+        </Link>
+
+        <Link
+          href="/help"
+          onClick={() =>
+            trackButtonClick({
+              label: "fab_help",
+              location: "mobile_fab",
+              destination: "/help",
+            })
+          }
+          aria-label="Help and Support"
+          title="Help"
+          className="w-[52px] h-[52px] rounded-full bg-white hover:bg-[#F5F5F7] active:scale-95 text-[#1D1D1F] border border-black/[0.12] shadow-[0_8px_24px_rgba(0,0,0,0.12)] inline-flex items-center justify-center transition-transform"
+        >
+          <HugeiconsIcon
+            icon={MessageQuestionIcon}
+            size={23}
+            strokeWidth={1.85}
+          />
+        </Link>
+      </div>
     </>
   );
 };

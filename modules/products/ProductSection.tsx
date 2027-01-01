@@ -132,7 +132,7 @@ export default function ProductSection({
               destination: destinationHref,
             })
           }
-          className="h-9 px-4 rounded-full bg-surface-secondary hover:bg-[#EAEAEF] text-xs font-semibold text-ink-primary inline-flex items-center gap-1 transition-colors shrink-0 whitespace-nowrap"
+          className="h-9 px-4 rounded-full bg-[#F1F5F9] hover:bg-[#E2E8F0] text-xs font-semibold text-[#0A0D14] inline-flex items-center gap-1 transition-colors shrink-0 whitespace-nowrap"
         >
           <span>View all</span>
           {showViewAllArrow && (

@@ -180,7 +180,7 @@ export default function OrderDownloadView({ orderId }: { orderId: string }) {
           className="w-11 h-11 text-apple-green"
         />
         <h1 className="text-2xl sm:text-3xl font-bold tracking-[-0.03em] text-ink-primary">
-          Order Confirmed — Ready to Download
+          Order Confirmed, Ready to Download
         </h1>
         <p className="text-sm font-medium text-ink-secondary">
           {order.orderType === "free"

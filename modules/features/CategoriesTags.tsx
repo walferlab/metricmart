@@ -122,7 +122,7 @@ export default function CategoriesTags({
       ref={pickerRef}
     >
       <div className="flex items-center justify-between gap-3">
-        <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-ink-primary">
+        <h2 className="text-2xl sm:text-3xl font-bold tracking-[-0.03em] text-[#0A0D14]">
           Browse by category
         </h2>
 
@@ -130,7 +130,7 @@ export default function CategoriesTags({
           <button
             type="button"
             onClick={() => setIsSearchOpen((prev) => !prev)}
-            className="inline-flex items-center gap-1.5 h-9 px-4 rounded-full text-xs font-semibold bg-surface-secondary hover:bg-[#ECECF0] text-ink-primary transition-colors cursor-pointer whitespace-nowrap shrink-0"
+            className="inline-flex items-center gap-1.5 h-9 px-4 rounded-full text-xs font-semibold bg-white hover:bg-[#F1F5F9] border border-black/[0.08] text-[#0A0D14] transition-colors cursor-pointer whitespace-nowrap shrink-0"
           >
             <HugeiconsIcon icon={AiSearch02Icon} size={14} strokeWidth={1.6} />
             <span>All ({categories.length})</span>
@@ -153,28 +153,28 @@ export default function CategoriesTags({
                   destination: `/discover?category=${item.category}`,
                 })
               }
-              className="group bg-[#F5F5F7] hover:bg-[#ECECF0] rounded-2xl p-5 transition-colors flex flex-col justify-between gap-4 min-w-0"
+              className="group bg-white hover:border-[#0071E3]/30 hover:shadow-[0_6px_18px_rgba(15,23,42,0.06)] border border-black/[0.07] rounded-2xl p-5 transition-all flex flex-col justify-between gap-4 min-w-0"
             >
               <div className="flex items-start justify-between gap-3">
                 <HugeiconsIcon
                   icon={icon}
                   size={34}
                   strokeWidth={1.6}
-                  className="w-8 h-8 text-[#424245] group-hover:text-[#1D1D1F] transition-colors shrink-0"
+                  className="w-8 h-8 text-[#3A3D45] group-hover:text-[#0A0D14] transition-colors shrink-0"
                 />
                 <HugeiconsIcon
                   icon={ArrowRight01Icon}
                   size={16}
-                  strokeWidth={1.6}
-                  className="text-ink-muted opacity-0 group-hover:opacity-100 transition-opacity shrink-0 mt-1"
+                  strokeWidth={1.7}
+                  className="text-[#0071E3] opacity-0 group-hover:opacity-100 transition-opacity shrink-0 mt-1"
                 />
               </div>
 
               <div className="flex flex-col gap-1 min-w-0">
-                <p className="text-[15px] font-semibold tracking-[-0.015em] text-ink-primary leading-snug">
+                <p className="text-[15px] font-semibold tracking-[-0.015em] text-[#0A0D14] leading-snug">
                   {item.category}
                 </p>
-                <span className="text-xs font-medium text-ink-secondary tabular-nums">
+                <span className="text-xs font-medium text-[#64748B] tabular-nums">
                   {item.product_count}{" "}
                   {item.product_count === 1 ? "product" : "products"}
                 </span>

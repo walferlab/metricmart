@@ -237,7 +237,7 @@ function ReviewModalInner({
               className="text-apple-blue shrink-0 mt-0.5"
             />
             <span>
-              Posted anonymously as Verified Buyer — your personal details are never shown.
+              Posted anonymously as Verified Buyer. Your personal details are never shown.
             </span>
           </div>
 

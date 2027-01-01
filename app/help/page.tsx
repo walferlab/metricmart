@@ -2,9 +2,12 @@ import HelpPage from "./HelpPage";
 import type { Metadata } from "next";
 
 export const metadata: Metadata = {
-  title: "Need help? Contact us",
-  description: "Send us your message now",
-  keywords: ["help", "support", "contact", "metricmart", "metricmart.in"],
+  title: "Help Center & Customer Support",
+  description:
+    "Get fast answers about purchases, free downloads, Cashfree payments, and creator storefronts on Metricmart.",
+  alternates: {
+    canonical: "https://metricmart.in/help",
+  },
 };
 
 export default function Page() {

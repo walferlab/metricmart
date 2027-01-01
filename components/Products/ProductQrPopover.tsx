@@ -22,8 +22,9 @@ interface ProductQrPopoverProps {
 }
 
 const QUIET_ZONE = 4;
-const BRAND_BLUE = "#0071E3";
-const BRAND_BLUE_DARK = "#0A58CA";
+const BRAND_SKY = "#0EA5E9";
+const BRAND_SKY_DARK = "#0284C7";
+const BRAND_SKY_SURFACE = "#F0F9FF";
 
 function isFinderModule(row: number, col: number, size: number): boolean {
   return (
@@ -154,11 +155,23 @@ export default function ProductQrPopover({
       canvas.height = px;
       const ctx = canvas.getContext("2d");
       if (ctx) {
-        ctx.fillStyle = "#FFFFFF";
-        ctx.fillRect(0, 0, px, px);
-        ctx.drawImage(qrImg, 0, 0, px, px);
+        ctx.fillStyle = BRAND_SKY_SURFACE;
+        ctx.beginPath();
+        ctx.roundRect(0, 0, px, px, 72);
+        ctx.fill();
 
-        const cutoutPx = (qrData.cutoutSpan / qrData.totalSize) * px;
+        const pad = 44;
+        ctx.save();
+        ctx.beginPath();
+        ctx.roundRect(pad, pad, px - pad * 2, px - pad * 2, 52);
+        ctx.clip();
+        ctx.fillStyle = "#FFFFFF";
+        ctx.fillRect(pad, pad, px - pad * 2, px - pad * 2);
+        ctx.drawImage(qrImg, pad, pad, px - pad * 2, px - pad * 2);
+        ctx.restore();
+
+        const innerPx = px - pad * 2;
+        const cutoutPx = (qrData.cutoutSpan / qrData.totalSize) * innerPx;
         const center = px / 2;
         ctx.save();
         ctx.beginPath();
@@ -274,73 +287,75 @@ export default function ProductQrPopover({
             </div>
 
             <div className="flex justify-center py-1">
-              <div className="relative w-56 h-56 bg-white select-none">
-                <svg
-                  ref={svgRef}
-                  viewBox={`0 0 ${qrData.totalSize} ${qrData.totalSize}`}
-                  role="img"
-                  aria-label={`QR code for ${title}`}
-                  className="w-full h-full bg-white"
-                >
-                  <rect
-                    width={qrData.totalSize}
-                    height={qrData.totalSize}
-                    fill="#FFFFFF"
-                  />
-
-                  {qrData.modules.map((m) => (
+              <div className="rounded-3xl bg-[#F0F9FF] border border-[#BAE6FD]/80 p-3">
+                <div className="relative w-52 h-52 sm:w-56 sm:h-56 rounded-xl overflow-hidden bg-white select-none">
+                  <svg
+                    ref={svgRef}
+                    viewBox={`0 0 ${qrData.totalSize} ${qrData.totalSize}`}
+                    role="img"
+                    aria-label={`QR code for ${title}`}
+                    className="w-full h-full bg-white"
+                  >
                     <rect
-                      key={`${m.row}-${m.col}`}
-                      x={m.col + QUIET_ZONE + 0.06}
-                      y={m.row + QUIET_ZONE + 0.06}
-                      width={0.88}
-                      height={0.88}
-                      rx={0.28}
-                      fill={BRAND_BLUE_DARK}
+                      width={qrData.totalSize}
+                      height={qrData.totalSize}
+                      fill="#FFFFFF"
                     />
-                  ))}
 
-                  {qrData.finders.map((f) => {
-                    const x = f.col + QUIET_ZONE;
-                    const y = f.row + QUIET_ZONE;
-                    return (
-                      <g key={`finder-${f.row}-${f.col}`}>
-                        <rect
-                          x={x + 0.5}
-                          y={y + 0.5}
-                          width={6}
-                          height={6}
-                          rx={1.5}
-                          fill="none"
-                          stroke={BRAND_BLUE}
-                          strokeWidth={1}
-                        />
-                        <rect
-                          x={x + 2}
-                          y={y + 2}
-                          width={3}
-                          height={3}
-                          rx={0.8}
-                          fill={BRAND_BLUE}
-                        />
-                      </g>
-                    );
-                  })}
-                </svg>
+                    {qrData.modules.map((m) => (
+                      <rect
+                        key={`${m.row}-${m.col}`}
+                        x={m.col + QUIET_ZONE + 0.08}
+                        y={m.row + QUIET_ZONE + 0.08}
+                        width={0.84}
+                        height={0.84}
+                        rx={0.42}
+                        fill={BRAND_SKY_DARK}
+                      />
+                    ))}
 
-                <div
-                  className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 bg-white rounded-full p-1.5 flex items-center justify-center"
-                  style={{
-                    width: `${cutoutPct * 1.12}%`,
-                    height: `${cutoutPct * 1.12}%`,
-                  }}
-                >
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img
-                    src="/logo.png"
-                    alt="Metricmart"
-                    className="w-full h-full object-contain rounded-full"
-                  />
+                    {qrData.finders.map((f) => {
+                      const x = f.col + QUIET_ZONE;
+                      const y = f.row + QUIET_ZONE;
+                      return (
+                        <g key={`finder-${f.row}-${f.col}`}>
+                          <rect
+                            x={x + 0.5}
+                            y={y + 0.5}
+                            width={6}
+                            height={6}
+                            rx={2}
+                            fill="none"
+                            stroke={BRAND_SKY}
+                            strokeWidth={1}
+                          />
+                          <rect
+                            x={x + 2}
+                            y={y + 2}
+                            width={3}
+                            height={3}
+                            rx={1.1}
+                            fill={BRAND_SKY}
+                          />
+                        </g>
+                      );
+                    })}
+                  </svg>
+
+                  <div
+                    className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 bg-white rounded-full p-1.5 flex items-center justify-center"
+                    style={{
+                      width: `${cutoutPct * 1.12}%`,
+                      height: `${cutoutPct * 1.12}%`,
+                    }}
+                  >
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src="/logo.png"
+                      alt="Metricmart"
+                      className="w-full h-full object-contain rounded-full"
+                    />
+                  </div>
                 </div>
               </div>
             </div>
@@ -391,7 +406,7 @@ export default function ProductQrPopover({
               <button
                 type="button"
                 onClick={() => void handleShare()}
-                className="h-10 rounded-full bg-[#0071E3] hover:bg-[#0077ED] text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap"
+                className="h-10 rounded-full bg-[#0EA5E9] hover:bg-[#0284C7] text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap"
               >
                 <HugeiconsIcon icon={Share08Icon} size={14} strokeWidth={1.6} />
                 <span>Share</span>
